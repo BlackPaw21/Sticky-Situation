@@ -80,6 +80,7 @@ by remote, from anywhere on the map, and bombs on one heap add up.
 ## Install
 
 **With [Mangrove](https://github.com/BlackPaw21/ManGrove-Release), our mod manager (easiest):** open Browse, search for "Sticky Situation" and press Install.
+If Browse does not list it yet, close Mangrove and run `Mangrove.exe install BlackPaw21/Sticky-Situation` in its folder.
 
 **By hand:**
 
