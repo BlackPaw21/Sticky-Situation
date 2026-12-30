@@ -1,4 +1,4 @@
--- Sticky Situation 0.8.0: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
+-- Sticky Situation 0.8.1: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
 -- https://github.com/BlackPaw21/Sticky-Situation, MIT License, copyright (c) 2026 BlackPaw21
 --
 -- For VISE (scripts folder), GTA VI build 1.0.2.1. Press T (controller: LB + D-pad up); the keys are a few lines down.
@@ -1305,9 +1305,9 @@ local function watch_bombs(dt)
         count = nil
         fire(me)
     elseif full < before and (full <= 10 or full % 10 == 0) then
-        for _, b in ipairs(places(20)) do sound("beep", b.x, b.y, b.z, { near = 30, far = 250, volume = 1.5 }) end
+        for _, b in ipairs(places(20)) do sound("beep", b.x, b.y, b.z, { near = 30, far = 250, volume = 0.3 }) end
         local x, y, z = camera()
-        if z then sound("beep", x, y, z, { near = 30, far = 250, volume = 0.5 }) end    -- the remote control in the player's hand
+        if z then sound("beep", x, y, z, { near = 30, far = 250, volume = 0.1 }) end    -- the remote control in the player's hand
     end
 end
 
@@ -1482,4 +1482,4 @@ vise.on_tick(function(dt)
     end
 end)
 
-vise.log("Sticky Situation 0.8.0: loaded, " .. LEVELS[level].name)
+vise.log("Sticky Situation 0.8.1: loaded, " .. LEVELS[level].name)

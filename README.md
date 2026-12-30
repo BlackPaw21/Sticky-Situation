@@ -112,7 +112,7 @@ If Browse does not list it yet, close Mangrove and run `Mangrove.exe install Bla
 
 **By hand:**
 
-1. Download `Sticky-Situation-0.8.0.zip` from [Releases](../../releases/latest).
+1. Download `Sticky-Situation-0.8.1.zip` from [Releases](../../releases/latest).
 2. Open it and copy the folder `scripts` into the folder where VISE has its own `scripts` folder. If Windows asks whether to replace files, say yes.
 
 To remove it, delete `sticky_situation.luau`, `sticky_situation.png` and the folder `StickySituationAudio` from `scripts`.
@@ -156,18 +156,18 @@ To remove it, delete `sticky_situation.luau`, `sticky_situation.png` and the fol
 
 Something else? [Open an issue](../../issues) and say what you chose and what happened.
 
-## State of version 0.8.0
+## State of version 0.8.1
 
-New in this version: six stars, and the fall to Irredeemable. The explosions and the look of the bombs are the same as before. What changed in each version is in the [changelog](CHANGELOG.md).
+New in this version: the beeps of the countdown are 80% quieter. Nothing else changed, so the tests below are those of the versions before it. What changed in each version is in the [changelog](CHANGELOG.md).
 
-Tried in the running game, on build 1.0.2.1 with VISE 1.2.1:
+Six stars and the fall to Irredeemable, tried in the running game, on build 1.0.2.1 with VISE 1.2.1:
 
 - The six stars and every step from Professional down to Irredeemable, with one nuke and with three.
 - With the highest wanted level held at 0, the way "Never Wanted" does it, starting from Violent: no star, and the profile falls.
 - Irredeemable from the start, 9 kilometres away: only the stars.
 - Dying 600 metres from the bomb: the steps came when the character was back on the street.
 
-Tried with the versions before it, and not repeated, because nothing in the explosions and colors has changed:
+Tried earlier, and not repeated, because nothing in the explosions and colors has changed:
 
 - The colors and the lamp on every level, by day and by night, with several bombs on one door, after a change of the level, and after a trip 3 kilometres away and back.
 - The nuke from 2.5 to 11 kilometres away, by day and by night, on foot.

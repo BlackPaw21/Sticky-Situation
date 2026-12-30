@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1 (2026-12-30)
+
+- The beeps of the countdown are 80% quieter, both at the bomb and in your hand. Nothing else changed.
+
 ## 0.8.0 (2026-12-30)
 
 - **Six stars with the flash of a nuke,** unless a trainer holds the wanted level at 0 or a mission has switched it off.

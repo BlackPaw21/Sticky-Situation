@@ -294,7 +294,7 @@ nuke(1000) blast(1, 5) run(0.8) blast(1, 5, 1000) run(1) assert(#did.nukes == 1)
 nuke(11000) world.bomb = { x = 0 } run(1) world.bomb = false run(20) menu.on_open() assert(menu.footer:find("11.0 km"))
 local from = did.time did.blocked = 0 world.button = true run(0.05) assert(did.blocked == 1, "the game sees the button being let go") run(0.05) world.button = false
 run(1) world.button = true run(0.1) world.button = false run(2.6) assert(#did.nukes == 0) run(0.4) assert(#did.nukes == 1 and #did.exploded == 1 and math.abs(did.nukes[1] - from - 4) < 0.16)
-assert(#did.sounds == 6) for i = 1, 6 do assert(did.sounds[i].file:find("beep") and math.abs(did.sounds[i].at - from - (i + 1) // 2) < 0.16) end
+assert(#did.sounds == 6) for i = 1, 6 do assert(did.sounds[i].file:find("beep") and math.abs(did.sounds[i].at - from - (i + 1) // 2) < 0.16 and did.sounds[i].o.volume <= 0.3, "a loud beep") end
 run(25) assert(#did.nukes == 1 and #did.sounds == 7 and did.sounds[7].file:find("nuke_far") and math.abs(did.sounds[7].at - did.nukes[1] - arrival(11000)) < 0.15 and not did.hits[world.me])
 -- The timer: four seconds at first, then what was chosen, and on the screen with its sign as long as it counts, but not over the menu.
 local function look() screen = {} countdown() return table.concat(screen, " ") end
