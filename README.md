@@ -30,6 +30,14 @@ by remote, from anywhere on the map, and bombs on one heap add up.
 | **Huge** | A ball of fire as high as a house, with black smoke. Reaches 24 metres and kills almost everybody within. A wall protects you |
 | **Nuke** | See below |
 
+### The bomb shows its level
+
+![A planted bomb on each of the six levels, close by day and from 12 metres away at night](docs/colors.jpg)
+
+A bomb that sticks to something flashes in the color of its level: Harmless blue, Small green, Big yellow, Huge orange, Nuke red. On Normal it looks as
+the game made it. Its lamp blinks in the same color, and the higher the level, the brighter it is and the farther it shines: 2 metres on Harmless, 16 on Nuke.
+If you choose another level, the bombs you have planted change with it. In your hand and in the air the bomb looks as always.
+
 ## The nuke
 
 - **Flash.** Within 7 kilometres the whole screen is white, wherever you look. Farther away it blinds you only if you look towards the bomb.
@@ -84,7 +92,7 @@ If Browse does not list it yet, close Mangrove and run `Mangrove.exe install Bla
 
 **By hand:**
 
-1. Download `Sticky-Situation-0.6.0.zip` from [Releases](../../releases/latest).
+1. Download `Sticky-Situation-0.7.0.zip` from [Releases](../../releases/latest).
 2. Open it and copy the folder `scripts` into the folder where VISE has its own `scripts` folder. If Windows asks whether to replace files, say yes.
 
 To remove it, delete `sticky_situation.luau`, `sticky_situation.png` and the folder `StickySituationAudio` from `scripts`.
@@ -108,7 +116,7 @@ To remove it, delete `sticky_situation.luau`, `sticky_situation.png` and the fol
 ## Good to know
 
 - **Keep a copy of your save.** The nuke kills people you may need for a mission.
-- A bomb that is shot at goes off at once. Only while a countdown runs it waits for the end like the others. Sticky bombs that other people throw get the same level as yours.
+- A bomb that is shot at goes off at once. Only while a countdown runs it waits for the end like the others. Sticky bombs that other people throw get the same level as yours, but not its color.
 - The game's pause menu stops the countdown. It goes on when you close it.
 - The nuke costs frame rate near the bomb. On the test PC a city street fell from 25 to 15 frames per second for about six seconds. Far away it costs nothing.
 - Buildings and trees stay. The game cannot break them.
@@ -128,16 +136,22 @@ To remove it, delete `sticky_situation.luau`, `sticky_situation.png` and the fol
 
 Something else? [Open an issue](../../issues) and say what you chose and what happened.
 
-## State of version 0.6.0
+## State of version 0.7.0
 
-The first public version. Tried in the running game, on build 1.0.2.1 with VISE 1.2.1:
+New in this version: the color and the lamp of planted bombs. The explosions are the same as before. What changed in each version is in the [changelog](CHANGELOG.md).
+
+Tried in the running game, on build 1.0.2.1 with VISE 1.2.1:
+
+- The colors and the lamp on every level, by day and by night, with several bombs on one door, after a change of the level, and after a trip 3 kilometres away and back.
+
+Tried with the version before it, and not repeated, because nothing in the explosions has changed:
 
 - The nuke from 2.5 to 11 kilometres away, by day and by night, on foot.
 - Three bombs far apart, set off with one tap: three nukes, each with its own wave.
 - Three bombs on one heap: the larger cloud, the earlier wave and three times the damage.
 - "Big" and "Huge" with their new balls of fire, also eight at once.
 
-Tried with the test versions before it, and not repeated since the nuke got its new look:
+Tried with test versions, and not repeated since the nuke got its new look:
 
 - Every level, with people at measured distances, and the nuke from 80 metres away, in a car and in a helicopter.
 - Ten bombs on one heap, ten far apart, and seven in the city with three more shortly after them, without a crash.
@@ -147,6 +161,7 @@ Tried with the test versions before it, and not repeated since the nuke got its 
 
 **Not proven:**
 
+- The colors on a car that drives, and whether they cost any frame rate.
 - A controller.
 - "Harmless" on a real safe or a door in a story mission. The number that breaks them is never lowered, but nobody has tried it yet.
 - How loud the sounds are to the ear. They were only measured.

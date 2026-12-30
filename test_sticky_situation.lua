@@ -159,7 +159,7 @@ local function new_world()
             for _, o in ipairs(world.things) do if #world.set < 16 and (o.x - x) ^ 2 + ((o.y or 0) - y) ^ 2 < reach * reach then world.set[#world.set + 1] = o end end
         end,
         ["ITEMSETS::GET_INDEXED_ITEM_IN_ITEMSET"] = function(i) return world.set[i + 1] end, ["MISC::_GET_ENTITY_FROM_ITEM"] = function(o) take(1) return o end,
-        ["ENTITY::IS_ENTITY_ATTACHED"] = function(o) return o.held or false end,
+        ["ENTITY::IS_ENTITY_ATTACHED"] = function(o) if type(o) == "string" then return named[o] ~= nil and not named[o].flies end return o.held or false end,
         ["ENTITY::FREEZE_ENTITY_POSITION"] = function(o, on) o.frozen = on end,
         ["ENTITY::SET_ENTITY_HEALTH"] = function(o, n) o.health, o.broken = n, did.time end,
         ["ENTITY::SET_ENTITY_VELOCITY"] = function(h, x, y, z) h.pushes, h.pushed = (h.pushes or 0) + 1, h.pushed or did.time did.flung[h] = { x, y, z } end,
@@ -530,6 +530,27 @@ nuke(1000) poke(ENTRIES_AT, string.pack("<I4", 99)) poke(BASE + 0xAB46930, strin
 nuke(9000, { bomb = { x = 0 } }) run(0.7) world.bomb = { x = 3000 } blast(1, 5) run(6) assert(#did.nukes == 1) world.bomb = { x = 6000 } run(0.7) world.button = true run(0.1) world.button = false run(1) assert(look() ~= "")
 world.bomb, world.loading = false, true run(3) world.loading = false clean("a save was loaded") assert(look() == "") run(5) world.button = true run(0.1) world.button = false run(6) assert(#did.nukes == 1, "a bomb from before the save was loaded")
 world.bomb = { x = 0 } run(0.7) world.button = true run(0.1) world.button = false run(5) assert(#did.nukes == 2)
+
+-- A planted bomb shows the level by its color and by how strong its lamp is, also when the level changes later. Normal is the game's own look.
+start({ stored = { level = "Nuke" } }) world.me.x = 9000 local G, looks, calls = "GRAPHICS::_SET_", {}, 0
+local function set(name, fn) world.natives[G .. name .. "_FOR_ENTITY"] = function(h, ...) assert(named[h], "painted something else") looks[named[h]] = looks[named[h]] or {} calls = calls + 1 fn(looks[named[h]], ...) end end
+set("HIGHLIGHT", function(o, on, r, g, b) o.flash = on and { r, g, b } end) set("LIGHTS_COLOR", function(o, r, g, b) o.color = { r, g, b } end)
+set("LIGHTS_INTENSITY", function(o, n) o.strength = n end) set("LIGHTS_RANGE", function(o, n) o.range = n end)
+local b1, b2, b3 = { x = 0 }, { x = 3000 }, { x = -3000 }
+local function shows(b, r, g, bl) local o = looks[b] return o.color[1] == r and o.color[2] == g and o.color[3] == bl and o.flash and math.abs(o.flash[1] - r / 85) + math.abs(o.flash[2] - g / 85) + math.abs(o.flash[3] - bl / 85) < 0.01 end
+local function own(b) local o = looks[b] return o.flash and o.flash[1] == 1 and o.flash[2] == 1 and o.flash[3] == 1 and o.strength == 0.2 and o.range == 0.5 and table.concat(o.color, " ") == "255 0 0" end
+world.bomb = b1 run(0.5) assert(shows(b1, 255, 0, 0)) world.bomb = b2 run(0.5) assert(shows(b2, 255, 0, 0)) local once = calls run(5) assert(calls - once >= 40 and calls - once <= 60, "only the flash, five times a second")
+looks[b1].flash = { 1, 1, 1 } run(0.3) assert(shows(b1, 255, 0, 0), "the game's own flash came back when the bomb stuck")
+local strength, range, colors = 0, 0, {}
+for i = 1, 6 do kit_change(i) run(0.3) local o = looks[b1]
+    if i == NORMAL then assert(own(b1) and own(b2)) else
+        local c = table.concat(o.color, " ") assert(shows(b1, table.unpack(o.color)) and shows(b2, table.unpack(o.color)) and not colors[c]) colors[c] = true
+        assert(o.strength > strength and o.range > range and looks[b2].strength == o.strength, "a higher level shines more") strength, range = o.strength, o.range
+    end
+end
+kit_change(NORMAL) run(0.3) once = calls world.bomb = b3 b3.flies = true run(1) kit_change(NORMAL) run(1) assert(calls == once and not looks[b3], "Normal leaves the game alone")
+kit_change(5) run(1) assert(not looks[b3], "painted in flight") b3.flies = false run(0.3) assert(shows(b3, 255, 75, 0))
+unload() assert(own(b1) and own(b2) and own(b3), "the script left its colors behind")
 
 -- A grenade is none of our business, nor is anything in another version of the game.
 nuke(1000) blast(0) run(2) assert(#did.nukes == 0)

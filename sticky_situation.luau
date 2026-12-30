@@ -1,4 +1,4 @@
--- Sticky Situation 0.6.0: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
+-- Sticky Situation 0.7.0: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
 -- https://github.com/BlackPaw21/Sticky-Situation, MIT License, copyright (c) 2026 BlackPaw21
 --
 -- For VISE (scripts folder), GTA VI build 1.0.2.1. Press T (controller: LB + D-pad up); the keys are a few lines down.
@@ -27,20 +27,23 @@ local call = vise.native.call
 -- reach: how far the script itself hurts people, unless a wall protects them.
 -- fire: effects of the game that are added, because the bomb itself only throws sparks: that of a large blast, a petrol station and the smoke
 -- afterwards; each with its size and speed, for the larger a fire is the slower it looks.
+-- color: red, green and blue of a planted bomb. lamp: how strong its lamp is and how many metres it reaches, more on every level.
 -- On Nuke the bomb itself is as weak as on Harmless: everything the nuke does comes from this script.
 local NORMAL = 3
 local LEVELS = {
-    { name = "Harmless", damage = 0.005, size = 0.5, push = 0.25, shake = 0.25, hear = 30, see = 20, about = "For safes and doors. Hurts nobody." },
-    { name = "Small", damage = 0.4, size = 0.7, push = 0.6, shake = 0.6, hear = 90, see = 60, about = "Less than half of the usual damage." },
+    { name = "Harmless", damage = 0.005, size = 0.5, push = 0.25, shake = 0.25, hear = 30, see = 20,
+        color = { 0, 90, 255 }, lamp = { 15, 2 }, about = "For safes and doors. Hurts nobody." },
+    { name = "Small", damage = 0.4, size = 0.7, push = 0.6, shake = 0.6, hear = 90, see = 60,
+        color = { 0, 255, 25 }, lamp = { 50, 3.5 }, about = "Less than half of the usual damage." },
     { name = "Normal", damage = 1, size = 1, push = 1, shake = 1, hear = -1, see = -1, about = "The game's own sticky bomb." },
-    { name = "Big", damage = 3, size = 3, push = 2, shake = 1.2, hear = 300, see = 160,
+    { name = "Big", damage = 3, size = 3, push = 2, shake = 1.2, hear = 300, see = 160, color = { 255, 190, 0 }, lamp = { 200, 6 },
         boom = { file = "boom", near = 25, far = 500, volume = 0.8 }, about = "Reaches 9 metres.",
         fire = { { 0xD3F69C42, 1.6, 0.8 }, { 0x3CE282F8, 2, 0.6 } } },
-    { name = "Huge", damage = 8, size = 8, push = 5, shake = 1.6, hear = 700, see = 400, reach = 24,
+    { name = "Huge", damage = 8, size = 8, push = 5, shake = 1.6, hear = 700, see = 400, reach = 24, color = { 255, 75, 0 }, lamp = { 600, 10 },
         boom = { file = "boom", near = 60, far = 1400, volume = 1.2 }, about = "Reaches 24 metres. Walls protect.",
         fire = { { 0x087652AF, 2, 0.7 }, { 0xD3F69C42, 5, 0.45 }, { 0x3CE282F8, 6, 0.3 } } },
     { name = "Nuke", damage = 0.005, size = 0.5, push = 0.25, shake = 0.25, hear = 30, see = 20, nuke = true,
-        about = "Kills for 7 km. Get far away first." },
+        color = { 255, 0, 0 }, lamp = { 1500, 16 }, about = "Kills for 7 km. Get far away first." },
 }
 
 -- Place in the block, the game's own number, what scales it, and the smallest factor allowed.
@@ -1128,6 +1131,20 @@ local function find(b)    -- is it still there, and where? It can stick to a car
     if z then b.x, b.y, b.z = x, y, z end
     return true
 end
+-- A bomb that sticks shows the level: all of it flashes in the color, and its lamp blinks in it. Not before it sticks: only then does the game
+-- let the lamp blink, and a lamp set in flight stays on. The flash is done again and again, for the game puts its own back when a bomb sticks.
+-- A bomb that was painted gets the game's own look back on Normal: a weak white flash and a weak red lamp.
+local function paint(b)
+    local l = LEVELS[level]
+    if not l.color and (b.lit or l) == l or try("ENTITY::IS_ENTITY_ATTACHED", "h->b", b.h) ~= true then return end
+    local flash, color, lamp = l.color or { 85, 85, 85 }, l.color or { 255, 0, 0 }, l.lamp or { 0.2, 0.5 }
+    try("GRAPHICS::_SET_HIGHLIGHT_FOR_ENTITY", "h,b,v3->", b.h, true, flash[1] / 85, flash[2] / 85, flash[3] / 85)
+    if b.lit == l then return end
+    b.lit = l
+    try("GRAPHICS::_SET_LIGHTS_COLOR_FOR_ENTITY", "h,i32,i32,i32->", b.h, color[1], color[2], color[3])
+    try("GRAPHICS::_SET_LIGHTS_INTENSITY_FOR_ENTITY", "h,f32->", b.h, lamp[1])
+    try("GRAPHICS::_SET_LIGHTS_RANGE_FOR_ENTITY", "h,f32->", b.h, lamp[2])
+end
 local function follow(me)
     local h, x, y, z = newest(me)
     if h and not names[h] then
@@ -1138,7 +1155,7 @@ local function follow(me)
     if now < look_at then return end    -- on Nuke a new bomb is looked for in every tick, but where they all are only five times a second
     look_at = now + 0.2
     for i = #bombs, 1, -1 do
-        if not find(bombs[i]) and not LEVELS[level].nuke then table.remove(bombs, i) end    -- gone off
+        if not find(bombs[i]) and not LEVELS[level].nuke then table.remove(bombs, i) else paint(bombs[i]) end    -- gone off
     end
 end
 local function places(apart)    -- of every heap of bombs, each nearer to the next one than that, the one in the middle, and how many they are
@@ -1341,8 +1358,9 @@ local function forget()    -- no nuke goes on, none is on its way, and no bomb l
 end
 -- A script that reloads or stops leaves the game as it was.
 local function stop()
-    forget()
     level = NORMAL
+    for _, b in ipairs(bombs) do paint(b) end
+    forget()
     apply()
     if found then try("ITEMSETS::DESTROY_ITEMSET", "u64->", found) end
 end
@@ -1388,4 +1406,4 @@ vise.on_tick(function(dt)
     end
 end)
 
-vise.log("Sticky Situation 0.6.0: loaded, " .. LEVELS[level].name)
+vise.log("Sticky Situation 0.7.0: loaded, " .. LEVELS[level].name)
