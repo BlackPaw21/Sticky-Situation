@@ -103,7 +103,6 @@ To remove it, delete `sticky_situation.luau`, `sticky_situation.png` and the fol
 - **A bomb that pops when you tap** is no mistake. If you tap right after the throw, or while you aim, the game sets the bomb off at once. That is only
   a small pop which hurts nobody. The countdown runs all the same, and the nuke comes at its end.
 - **Loading a save clears everything:** the nuke, the countdown and the bombs you planted. If you die, they stay.
-- **A cry with the flash** is an extra for your own sound. Put a WAV file named `ah.wav` into `StickySituationAudio`, and the menu gets the switch "AH!". It is off at first.
 - **To change the keys,** open `sticky_situation.luau` in a text editor. They are in the line that starts with `local KEY_MENU`.
 
 ## Good to know

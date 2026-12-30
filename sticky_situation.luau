@@ -70,7 +70,6 @@ local TIMES = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 45, 60, 90, 120, 
 
 local level = NORMAL
 for i, l in ipairs(LEVELS) do if l.name == vise.storage.get("level") then level = i end end
-local cry = vise.storage.get("cry") == true     -- the switch "AH!"
 local timer = 4                                 -- the setting "Timer": which one of TIMES
 for i, s in ipairs(TIMES) do if s == vise.storage.get("timer") then timer = i end end
 local base, changed, wait = nil, level ~= NORMAL, 0    -- base: the game in memory, 0 when it is another version
@@ -1045,7 +1044,6 @@ local function start_nuke(x, y, z, by, how)
     local n = { x = x, y = y, z = z, by = by, many = many, k = grown(many), t = 0, began = now, cx = cx, cy = cy, cz = cz, d = away(x, y, z) / grown(many), rings = {}, known = {}, queue = {}, park = {}, fires = {}, burnt = 0, cars = 0, look = 0, share = how.share }
     pcall(slow.find, true)    -- nobody sees the picture stand still in the white
     build(n, how)
-    if cry then sound("ah", x, y, z, { near = 1500, far = 20000, volume = 1.28 }) end    -- from the bomb, together with the white, a fifth less loud than the blow (see strike)
     local full = how.share
     for _, m in ipairs(nukes) do full = full + m.share end
     while #nukes > 0 and full > AT_ONCE + 0.01 do    -- the oldest cloud makes room
@@ -1334,14 +1332,7 @@ end), UI.slider("Timer", { min = 1, max = #TIMES, step = 1, value = timer, forma
     timer = i
     menu.rows[2].format = span(TIMES[i])    -- the slider moves over the places in TIMES and shows this text
     vise.storage.set("timer", TIMES[i])
-end), UI.toggle("AH!", cry, function(on)
-    cry = on
-    vise.storage.set("cry", on)
-end) }, { blur = false, on_open = function()
-    show()
-    local ok, id = pcall(vise.audio.play_at, "StickySituationAudio/ah.wav", 0, 0, 0, { near = 1, far = 2, volume = 0 })    -- silent, only to see whether it is there
-    menu.rows[3].hidden = not ok or not id    -- the download comes without this sound, and then there is no switch
-end })
+end) }, { blur = false, on_open = function() show() end })
 UI.open_with(menu, { key = KEY_MENU, pad = PAD_MENU })
 
 local function forget()    -- no nuke goes on, none is on its way, and no bomb lies out

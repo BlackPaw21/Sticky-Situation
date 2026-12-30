@@ -3,7 +3,7 @@ local BASE, BLOCKS_AT, NAMES_AT, LIST_AT, LOOK_AT = 0x7FFB2C970000, 0x1E00000000
 local LOOK = 0x6818372E
 math.atan2 = math.atan2 or math.atan
 local world, did    -- the people, cars and button of the fake game; what the script did to it
-local mem, writes, stored, tick, unload, menu, kit_change, hud, white, switch, set_timer, countdown, screen
+local mem, writes, stored, tick, unload, menu, kit_change, hud, white, set_timer, countdown, screen
 local slow = 0    -- reads outside the program file, which take 6 ms each in the game
 
 local function poke(at, s) for i = 1, #s do mem[at + i - 1] = s:byte(i) end end
@@ -45,7 +45,7 @@ vise = { log = function(s) did.said = s if s:find("nuke at") then did.nukes[#did
     end },
     joaat = function(s) return s end,
     ui = { available = function() return true end, on_hud = function(f) hud = f end, draw_rect = function(_, _, _, _, r, g, b, a) assert(r + g + b == 765) white = a end },
-    audio = { listener = function() end, play_at = function(file, x, y, z, o) if world.missing == file then return nil end if o.volume > 0 then did.sounds[#did.sounds + 1] = { file = file, at = did.time, x = x, o = o } end return 1 end } }
+    audio = { listener = function() end, play_at = function(file, x, y, z, o) did.sounds[#did.sounds + 1] = { file = file, at = did.time, x = x, o = o } return 1 end } }
 local function take(n)    -- the fake game has given out n more handles; it takes them back after two seconds
     if not world.pool then return end
     if n > 0 then world.pool[#world.pool + 1] = { at = did.time, n = n } end
@@ -57,7 +57,6 @@ package.loaded.world_helpers = { get_all_peds = function(n) return listed(world.
 package.loaded.ui_kit = { tick = function() end, open_with = function() end,
     choice = function(_, names, i, fn) kit_change = function(k) fn(names[k], k) end return { options = names, index = i } end,
     slider = function(name, o, fn) assert(name == "Timer" and o.min == 1 and o.step == 1) set_timer = fn return o end,
-    toggle = function(name, on, fn) assert(name == "AH!") switch = fn return { value = on } end,
     menu = function(_, rows, o) menu = { rows = rows, on_open = o.on_open } return menu end,
     hud = function(f) countdown = f end, busy = function() return world.menu end, anchor = function(_, w) return 960 - w / 2, 48 end,
     image = function(file) screen[#screen + 1] = file end, text = function(t, _, _, o) screen[#screen + 1] = t .. (o.color or "") end,
@@ -251,7 +250,7 @@ local function clean(why)    -- everything as the game wants it
     assert(f32(ENTRIES_AT + 4) == 0.5 and f32(ENTRIES_AT + 16) == 0.25 and f32(ENTRIES_AT + 28) == 0.75, why .. ": the sun")
 end
 local function nuke(at, o, timer)    -- the player stands `at` metres from the bomb
-    start({ stored = { level = "Nuke", cry = true, timer = timer }, plain = o and o.plain }) world.me.x = at
+    start({ stored = { level = "Nuke", timer = timer }, plain = o and o.plain }) world.me.x = at
     for k, v in pairs(o or {}) do world[k] = v end
     tick(1) did.time = 0
 end
@@ -266,8 +265,7 @@ assert(near.dead and behind.dead and near.by == world.me and math.abs(near.dead 
 assert(edge.dead and did.hits[edge] == 3 and math.abs(edge.pushed - arrival(2900)) < 0.25)
 assert(far.pushes and not did.hits[hidden] and not did.hits[dead] and did.hits[world.me] == 1 and world.me.damage > 300)
 assert(did.flung[far][1] > 3 and did.flung[far][3] > 1, "not thrown away from the bomb")
-local ah, blow = did.sounds[1], did.sounds[2]    -- the cry from the bomb with the white, a fifth less loud than the blow
-assert(#did.sounds == 2 and ah.file == "StickySituationAudio/ah.wav" and ah.at < 0.11 and ah.x == 0 and math.abs(ah.o.volume / blow.o.volume - 0.8) < 0.01)
+local blow = did.sounds[1] assert(#did.sounds == 1 and #menu.rows == 2)
 assert(blow.file == "StickySituationAudio/nuke.wav" and math.abs(blow.at - arrival(1000)) < 0.11)
 assert(#did.nukes == 1 and did.puffs > 5 and did.most > 60 and did.most <= 128, did.most)
 -- The fire: from the flash on, not on the sea, out after five seconds, and by then everybody is dead for 7 kilometres, before the wave too.
@@ -284,13 +282,6 @@ local function flash(at, yaw, after) nuke(at, { yaw = yaw }) blast(1, 5) run(aft
 assert(flash(1000) == 255 and flash(6900) == 255 and flash(1000, 0, 1.6) == 0 and flash(7100) == 0) unload() white = 0 hud() assert(white == 0)
 assert(select(2, flash(8000, math.pi / 2)) > 2 and select(2, flash(8000, 0)) == 0 and select(2, flash(8000, -math.pi / 2)) == 0)
 nuke(1000) world.people = { near, behind, edge, far, hidden, dead, safe } blast(1, 5) run(12)
--- The switch "AH!": off at first, and remembered.
-local function cries() run(0.2) blast(1, 5) run(0.2) for _, s in ipairs(did.sounds) do if s.file:find("ah.wav") then return true end end return false end
-start({ stored = { level = "Nuke" } }) world.me.x = 1000 tick(1) assert(menu.rows[3].value == false and not cries())
-nuke(1000) assert(menu.rows[3].value == true) switch(false) assert(stored.cry == false and not cries()) switch(true) assert(stored.cry == true) nuke(1000) assert(cries())
--- Without the sound there is no switch, and it is there again as soon as the file is.
-local heard = #did.sounds menu.on_open() assert(menu.rows[3].hidden == false)
-world.missing = "StickySituationAudio/ah.wav" menu.on_open() assert(menu.rows[3].hidden == true) world.missing = nil menu.on_open() assert(menu.rows[3].hidden == false and #did.sounds == heard)
 nuke(1000) world.people = { near, behind, edge, far, hidden, dead, safe } blast(1, 5) run(12)
 -- While it goes on the slow kind of reading stays rare, and in the end everything is as before.
 slow = 0 run(10) assert(slow < 40, slow) run(600) clean("after the nuke") local puffs = did.puffs run(5) assert(did.puffs == puffs)
@@ -303,8 +294,8 @@ nuke(1000) blast(1, 5) run(0.8) blast(1, 5, 1000) run(1) assert(#did.nukes == 1)
 nuke(11000) world.bomb = { x = 0 } run(1) world.bomb = false run(20) menu.on_open() assert(menu.footer:find("11.0 km"))
 local from = did.time did.blocked = 0 world.button = true run(0.05) assert(did.blocked == 1, "the game sees the button being let go") run(0.05) world.button = false
 run(1) world.button = true run(0.1) world.button = false run(2.6) assert(#did.nukes == 0) run(0.4) assert(#did.nukes == 1 and #did.exploded == 1 and math.abs(did.nukes[1] - from - 4) < 0.16)
-assert(#did.sounds == 7 and did.sounds[7].file:find("ah")) for i = 1, 6 do assert(did.sounds[i].file:find("beep") and math.abs(did.sounds[i].at - from - (i + 1) // 2) < 0.16) end
-run(25) assert(#did.nukes == 1 and #did.sounds == 8 and did.sounds[8].file:find("nuke_far") and math.abs(did.sounds[8].at - did.nukes[1] - arrival(11000)) < 0.15 and not did.hits[world.me])
+assert(#did.sounds == 6) for i = 1, 6 do assert(did.sounds[i].file:find("beep") and math.abs(did.sounds[i].at - from - (i + 1) // 2) < 0.16) end
+run(25) assert(#did.nukes == 1 and #did.sounds == 7 and did.sounds[7].file:find("nuke_far") and math.abs(did.sounds[7].at - did.nukes[1] - arrival(11000)) < 0.15 and not did.hits[world.me])
 -- The timer: four seconds at first, then what was chosen, and on the screen with its sign as long as it counts, but not over the menu.
 local function look() screen = {} countdown() return table.concat(screen, " ") end
 local function beeps() local many = 0 for _, s in ipairs(did.sounds) do if s.x == 0 and s.file:find("beep") then many = many + 1 end end return many end
@@ -333,16 +324,16 @@ start({ stored = { level = "Big" } }) world.me.x = 9000 tick(1) for _, x in ipai
 kit_change(6) run(0.3) world.button = true run(0.1) world.button = false run(12) assert(#did.nukes == 1, #did.nukes)
 start({ stored = { level = "Normal" } }) world.me.x = 9000 tick(1) world.bomb = { x = 0 } run(0.5) world.bomb = false run(0.5) kit_change(6) run(0.3) world.button = true run(6) assert(#did.nukes == 0, "a bomb that is gone went off")
 assert(plant(9000, 0, 100, 350) == 1) assert(plant(9000, 0, 3000) == 2) assert(plant(9000, 0, 1000, 2000, 3000, 4000, 5000, 6000) == 6) run(40) assert(did.most <= 112, did.most)
--- Three at once, one second apart: each has its whole cloud, its flash, its cry and its wave, as if it were alone, and the bombs themselves go with the last.
+-- Three at once, one second apart: each has its whole cloud, its flash and its wave, as if it were alone, and the bombs themselves go with the last.
 local function kinds() local many = {} for _, f in pairs(world.fx) do many[f.fx] = (many[f.fx] or 0) + 1 end return many end
 plant(9000, 0) run(25) local young = kinds() run(245) local old = kinds()
 local function three(at, ...)
     assert(plant(at, ...) == 3 and #did.exploded == 1 and did.exploded[1] == did.nukes[3]) local seen, last = 0, 0
     for i = 2, 3 do assert(math.abs(did.nukes[i] - did.nukes[i - 1] - 1) < 0.06) end
     run(25) for _, x in ipairs({ ... }) do
-        local d, start = math.max(1, math.sqrt((x - at) ^ 2)) for _, s in ipairs(did.sounds) do if s.x == x and s.file:find("ah.wav") then assert(not start) start = s.at end end
+        local d, start = math.max(1, math.sqrt((x - at) ^ 2)), did.nukes[3 - seen]    -- the farthest goes first
         for _, s in ipairs(did.sounds) do if s.x == x and s.file:find("nuke") then assert(math.abs(s.at - start - arrival(d)) < 0.16, d) seen = seen + 1 end end
-        assert(d > last, "give the nearest first") assert(math.abs(start - did.nukes[4 - seen]) < 0.06, "not the farthest first") last = d
+        assert(d > last, "give the nearest first") last = d
     end
     assert(seen == 3 and did.most <= 112, did.most)
 end
