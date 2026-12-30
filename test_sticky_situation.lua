@@ -552,6 +552,71 @@ kit_change(NORMAL) run(0.3) once = calls world.bomb = b3 b3.flies = true run(1) 
 kit_change(5) run(1) assert(not looks[b3], "painted in flight") b3.flies = false run(0.3) assert(shows(b3, 255, 75, 0))
 unload() assert(own(b1) and own(b2) and own(b3), "the script left its colors behind")
 
+-- Six stars with the flash, and then the criminal profile falls to Irredeemable, one step after the other. The fake game counts and shows it as the
+-- real one does: a face in the corner, only after a deed that led to another level, for six seconds, and what changes meanwhile is missed.
+local FACE = { [7] = "Professional", [5] = "Hardened", [4] = "Violent", [2] = "Psycho" }
+local law, soul
+local function level_of(v) return v > -11 and 7 or v > -41 and 5 or v > -71 and 4 or 2 end
+local function deed(worth)
+    if soul.cracks >= 3 then return end    -- then it takes none
+    soul.value, soul.deeds = math.max(-100, math.min(10, soul.value + worth)), soul.deeds + 1
+    if level_of(soul.value) ~= soul.face and did.time >= soul.busy and not soul.due then soul.due = did.time + 0.6 end
+end
+local function famous(value, cracks, o, at)    -- a nuke `at` metres away
+    nuke(at or 9000, o)
+    law, soul = { max = 6, stars = 0, cap = 17010 }, { value = value, cracks = cracks, face = level_of(value), busy = 0, deeds = 0, path = {}, who = 7 }
+    local own, n = soul, world.natives
+    n["CAMERA::IS_SCREEN_FADED_IN"], n["CAMERA::IS_GAMEPLAY_CAM_RENDERING"] = function() return not world.dark end, function() return not world.scene end
+    n["PLAYER::GET_MAX_WANTED_LEVEL"] = function() return law.max end
+    n["PLAYER::_IS_WANTED_LEVEL_DISABLED"] = function(h) assert(h == world.me) return law.off or false end
+    n["PLAYER::GET_WANTED_LEVEL_THRESHOLD"] = function(l) return ({ 1, 400, 1000, 5000, 9500, 17011 })[l] end
+    n["PLAYER::_SET_MAX_WANTED_SCORE"] = function(score) law.cap = score end
+    n["PLAYER::SET_PLAYER_WANTED_LEVEL"] = function(h, l) assert(h == world.me) law.stars, law.max, law.at = l == 6 and law.cap < 17011 and 5 or l, math.max(law.max, l), law.at or did.time end
+    n["PLAYER::_GET_CURRENT_PLAYER_ID"] = function() return soul.who end
+    n["PLAYER::_GET_STORY_CHARACTER_TEMPERAMENT_VALUE"] = function(who) assert(who == 7)
+        if own.held then own.value, own.cracks = own.held, 0 end    -- by another mod
+        if level_of(own.value) ~= 2 and own.cracks < 3 then own.cracks = 0 end    -- a script of the game mends the mask of everybody but psychos
+        if own.due and did.time >= own.due then
+            own.face, own.busy, own.due = level_of(own.value), did.time + 5.4, nil
+            own.path[#own.path + 1] = own.cracks == 3 and "Irredeemable" or FACE[own.face] .. (own.cracks > 0 and own.cracks or "")
+            own.first = own.first or did.time
+        end
+        return own.value
+    end
+    n["PLAYER::_GET_STORY_CHARACTER_TEMPERAMENT_CONDITION"] = function(who) assert(who == 7) return own.cracks end
+    n["PLAYER::_SET_STORY_CHARACTER_TEMPERAMENT_VALUE"] = function(who, v) assert(who == 7) own.value = v end
+    n["PLAYER::_SET_STORY_CHARACTER_TEMPERAMENT_CONDITION"] = function(who, c) assert(who == 7 and c >= 0 and c <= 3) own.cracks = c end
+    n["PLAYER::_ADD_STORY_CHARACTER_TEMPERAMENT_EVENT"] = function(who, what, x, y, z) assert(who == 7 and what == 0xB3D93F4F and z) deed(-2) end
+    if not (o and o.bomb) then blast(1, 5) run(0.05) end
+end
+local function die(seconds) for _ = 1, seconds * 20 do for _ = 1, 6 do deed(-2) end run(0.05) end end    -- six people a tick
+local ALL = "Hardened Violent Psycho Psycho1 Psycho2 Irredeemable"
+local function path() return table.concat(soul.path, " ") end
+famous(4, 0) assert(law.stars == 6 and law.at <= 0.06, "the stars come with the flash") die(5) assert(path() == "" and soul.value == 4, "the dead were faster")
+run(1.8) assert(path() == "Hardened", path()) run(45) assert(path() == ALL and soul.cracks == 3, path()) assert(soul.first > 6 and law.stars == 6)
+famous(4, 0) for _ = 1, 100 do for _ = 1, 4 do deed(-2) end run(0.5) end assert(path() == ALL, path())    -- the police die between the steps
+famous(4, 0) run(8) deed(-2) run(0.05) assert(soul.value == -25, soul.value)
+for value, want in pairs({ [-30] = "Violent Psycho Psycho1 Psycho2 Irredeemable", [-60] = "Psycho Psycho1 Psycho2 Irredeemable", [-90] = "Psycho1 Psycho2 Irredeemable" }) do famous(value, 0) die(5) run(45) assert(path() == want and soul.cracks == 3, path()) end
+famous(-90, 1) run(45) assert(path() == "Psycho2 Irredeemable", path()) famous(-90, 3) run(45) assert(path() == "" and soul.value == -90 and soul.cracks == 3)
+-- Who keeps the police away, or a mission without them, gets no star, and the switch stays as it is.
+for _, off in ipairs({ "max", "off" }) do
+    famous(4, 0, { bomb = { x = 0 } }) run(0.7) if off == "max" then law.max = 0 else law.off = true end
+    world.button = true run(0.1) world.button = false run(8) assert(#did.nukes == 1 and law.stars == 0 and law.max == (off == "max" and 0 or 6), "stars although they are off")
+end
+-- A later nuke only puts the next step off, and the steps come once. The dead see nothing: it waits until the player is back.
+famous(4, 0) run(1) blast(1, 5) world.bomb = false die(4) run(50) assert(path() == ALL and soul.first > 7.3, path())
+for _, away in ipairs({ "dead", "dark", "scene" }) do
+    famous(4, 0) run(3) local who = away == "dead" and world.me or world who[away] = 0 run(20) assert(path() == "" and soul.value == 4, away) who[away] = nil run(48) assert(path() == ALL, path())
+end
+-- A save that is loaded meanwhile is left alone, at any moment. A script that stops takes its lock off the profile. So does the other character.
+for _, at in ipairs({ 2, 5.9, 7, 13, 27, 27.4, 34.2, 47.2 }) do
+    famous(4, 0) run(at) world.loading = true soul.value, soul.cracks = -30, 0 run(0.05) world.loading = false run(60) assert(soul.value == -30 and soul.cracks == 0, "touched a loaded save at " .. at)
+end
+famous(-20, 0) run(3) assert(soul.cracks == 3) unload() assert(soul.cracks == 0 and soul.value == -20, "left the lock on")
+famous(4, 0) run(3) soul.who = 8 run(30) assert(path() == "" and soul.value == 4 and soul.cracks == 0)
+-- A mod that holds the profile wins: no fight without an end.
+for _, held in ipairs({ 4, -90 }) do famous(held, 0) run(5) soul.held = held run(20) local n = soul.deeds run(60) assert(soul.deeds == n and n <= 4, n) end
+
 -- A grenade is none of our business, nor is anything in another version of the game.
 nuke(1000) blast(0) run(2) assert(#did.nukes == 0)
 start({ other = true, stored = { level = "Nuke" } }) tick(1) blast(1) world.bomb = { x = 0 } run(1) world.button = true run(0.1) world.button = false run(6) assert(#did.nukes == 0 and did.blocked == 0)

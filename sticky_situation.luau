@@ -1,4 +1,4 @@
--- Sticky Situation 0.7.0: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
+-- Sticky Situation 0.8.0: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
 -- https://github.com/BlackPaw21/Sticky-Situation, MIT License, copyright (c) 2026 BlackPaw21
 --
 -- For VISE (scripts folder), GTA VI build 1.0.2.1. Press T (controller: LB + D-pad up); the keys are a few lines down.
@@ -11,6 +11,8 @@
 -- and its smoke the mushroom cloud, everything burns for five seconds, and a shock wave runs outwards and hits what it reaches. It goes off
 -- wherever the bomb lies, from any distance. Bombs less than 400 metres apart add up to one larger nuke. Others go off one second after
 -- the other, up to three of them at full size.
+-- The flash brings six stars, unless the wanted level is switched off (max level 0, or a mission). Afterwards the Criminal Profile falls step by
+-- step to Irredeemable, each step with the game's own notice (see `blame`). The game saves that: it is not undone by itself.
 --
 -- Reading the game's memory outside its program file takes 6 ms each time, a sixth of a frame. So nothing here does it every tick.
 -- Kept to syntax plain Lua 5.4 also accepts, so test_sticky_situation.lua can run it without the game.
@@ -1028,6 +1030,73 @@ local function finish(i)
     if #nukes == 0 then all_back() end
 end
 
+-- What it does to the player's name: six stars with the flash, and then the criminal profile falls, step by step, to Irredeemable.
+local blame = {
+    HOLDS = 6.5,           -- seconds for each step: so long the game shows the face with its mask, and it misses what changes meanwhile
+    DEED = 0xB3D93F4F,     -- one of the game's own small crimes, worth -2. The game shows a change only after a deed
+}
+function blame.stars()
+    local me = try("PLAYER::PLAYER_PED_ID", "->h")
+    -- A trainer that keeps the police away sets the highest level to 0, and a mission can switch the stars off. Giving stars would undo that.
+    if (try("PLAYER::GET_MAX_WANTED_LEVEL", "->i32") or 0) == 0 or try("PLAYER::_IS_WANTED_LEVEL_DISABLED", "h->b", me) ~= false then return end
+    local sixth = try("PLAYER::GET_WANTED_LEVEL_THRESHOLD", "i32->i32", 6)
+    if sixth then try("PLAYER::_SET_MAX_WANTED_SCORE", "i32->", sixth) end    -- the game stops one point below the sixth star
+    try("PLAYER::SET_PLAYER_WANTED_LEVEL", "h,i32->", me, 6)
+end
+function blame.write(value) try("PLAYER::_SET_STORY_CHARACTER_TEMPERAMENT_VALUE", "u32,f32->", blame.who, value) end
+function blame.cracks(n) try("PLAYER::_SET_STORY_CHARACTER_TEMPERAMENT_CONDITION", "u32,i32->", blame.who, n) end    -- in the mask. 3 are Irredeemable
+function blame.read()
+    return try("PLAYER::_GET_STORY_CHARACTER_TEMPERAMENT_VALUE", "u32->f32", blame.who), try("PLAYER::_GET_STORY_CHARACTER_TEMPERAMENT_CONDITION", "u32->i32", blame.who)
+end
+function blame.start()
+    if not blame.at then
+        blame.who = try("PLAYER::_GET_CURRENT_PLAYER_ID", "->u32")
+        local value, cracks = blame.read()
+        if not value or not cracks or cracks >= 3 then return end
+        blame.value, blame.had, blame.last = value, cracks, nil
+    end
+    if not blame.crack then blame.at = now + BURNT + 1 end    -- when all are dead
+end
+function blame.stop() blame.at, blame.had, blame.crack = nil, nil, nil end
+function blame.step(value, cracks)
+    blame.cracks(cracks)
+    blame.write(value + 2)
+    blame.value = value
+    local x, y, z = try("ENTITY::GET_ENTITY_COORDS", "h,b->v3", try("PLAYER::PLAYER_PED_ID", "->h"), true)
+    if z then try("PLAYER::_ADD_STORY_CHARACTER_TEMPERAMENT_EVENT", "u32,u32,v3->", blame.who, blame.DEED, x, y, z) end
+end
+function blame.run()
+    if not blame.at then return end
+    if try("DLC::GET_IS_LOADING_SCREEN_ACTIVE", "->b") ~= false then return blame.stop() end    -- another save: there nobody did it
+    -- The dead would take the profile to the bottom within two seconds, too fast to see. So it is held where it is between the steps, and until
+    -- the first of them it counts as Irredeemable, because then the game takes no deed at all.
+    local value, cracks = blame.read()
+    blame.write(blame.value)
+    local me = try("PLAYER::PLAYER_PED_ID", "->h")
+    local sees = me and not is_dead(me) and try("CAMERA::IS_SCREEN_FADED_IN", "->b") and try("CAMERA::IS_GAMEPLAY_CAM_RENDERING", "->b")
+    if now >= blame.at and not sees then blame.at = now + 2 end    -- dead, on the way back, or in a scene of the story
+    if now < blame.at then return blame.had and blame.cracks(3) end
+    if blame.had then
+        cracks, blame.had = blame.had, nil
+        blame.cracks(cracks)
+    end
+    if try("PLAYER::_GET_CURRENT_PLAYER_ID", "->u32") ~= blame.who then return blame.stop() end    -- the other one of the two did not do it
+    if blame.crack then
+        blame.step(-100, math.min(blame.crack, 2))
+        if blame.crack == 3 then blame.cracks(3) end
+        blame.at, blame.crack = now + blame.HOLDS, nil
+        return
+    end
+    local held = blame.value
+    local to = held > -11 and -25 or held > -41 and -55 or held > -71 and -85 or (cracks or 3) + 1    -- Hardened, Violent, Psycho, then the cracks
+    if to > 3 or to == blame.last or not value or value > held + 10 then return blame.stop() end    -- done, or another mod holds the profile
+    blame.last, blame.at = to, now + blame.HOLDS
+    if to < 0 then return blame.step(to, cracks) end
+    -- The game shows only a new level, not a new crack. So it goes one level up for a moment, too short to be shown.
+    blame.crack, blame.at = to, now + 0.3
+    blame.step(-42, math.min(to, 2))
+end
+
 local AT_ONCE = 3    -- so many nukes have room in the game at full size
 local function start_nuke(x, y, z, by, how)
     local cx, cy, cz = camera()
@@ -1038,6 +1107,8 @@ local function start_nuke(x, y, z, by, how)
         home, high = math.atan2(buffer.readf32(real, 0), buffer.readf32(real, 4)), math.deg(math.asin(math.max(-1, math.min(1, buffer.readf32(real, 8)))))
     end
     quiet = math.max(quiet, now + 1)
+    blame.stars()
+    blame.start()
     for _, m in ipairs(nukes) do douse(m) end    -- the new cloud needs the room
     local many = how.many or 1
     if #due == 0 and #bombs == 0 then    -- the bombs themselves, unseen in the white
@@ -1337,10 +1408,11 @@ local function show()
     local km = away(b.x, b.y, b.z) / 1000
     menu.footer = many > 1 and string.format("%d bombs, %.1f km away. Kill for %.0f km.", many, km, grown(many) * HURT / 1000) or string.format("Bomb %.1f km away. Tap to detonate.", km)
 end
+menu = (function()    -- a function of its own: a script has room for 200 names, and it is full
 local names = {}
 for i, l in ipairs(LEVELS) do names[i] = l.name end
 local function span(s) return s < 60 and s .. " s" or s % 60 == 0 and s // 60 .. " min" or clock(s) .. " min" end
-menu = UI.menu("Sticky Situation", { UI.choice("Sticky Bombs", names, level, function(_, i)
+return UI.menu("Sticky Situation", { UI.choice("Sticky Bombs", names, level, function(_, i)
     level, changed, count = i, true, nil
     vise.storage.set("level", LEVELS[i].name)
     show()
@@ -1350,16 +1422,19 @@ end), UI.slider("Timer", { min = 1, max = #TIMES, step = 1, value = timer, forma
     menu.rows[2].format = span(TIMES[i])    -- the slider moves over the places in TIMES and shows this text
     vise.storage.set("timer", TIMES[i])
 end) }, { blur = false, on_open = function() show() end })
+end)()
 UI.open_with(menu, { key = KEY_MENU, pad = PAD_MENU })
 
 local function forget()    -- no nuke goes on, none is on its way, and no bomb lies out
     due, bombs, spent, owners, count = {}, {}, {}, {}, nil
+    blame.stop()
     while #nukes > 0 do finish(1) end
 end
 -- A script that reloads or stops leaves the game as it was.
 local function stop()
     level = NORMAL
     for _, b in ipairs(bombs) do paint(b) end
+    if blame.had then blame.cracks(blame.had) end
     forget()
     apply()
     if found then try("ITEMSETS::DESTROY_ITEMSET", "u64->", found) end
@@ -1384,6 +1459,7 @@ vise.on_tick(function(dt)
     reach()
     set_off()
     run_nukes(dt)
+    blame.run()
     sweep()
     hit()
     play_sounds()
@@ -1406,4 +1482,4 @@ vise.on_tick(function(dt)
     end
 end)
 
-vise.log("Sticky Situation 0.7.0: loaded, " .. LEVELS[level].name)
+vise.log("Sticky Situation 0.8.0: loaded, " .. LEVELS[level].name)
