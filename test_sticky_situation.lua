@@ -287,9 +287,10 @@ nuke(1000) world.people = { near, behind, edge, far, hidden, dead, safe } blast(
 -- The switch "AH!": off at first, and remembered.
 local function cries() run(0.2) blast(1, 5) run(0.2) for _, s in ipairs(did.sounds) do if s.file:find("ah.wav") then return true end end return false end
 start({ stored = { level = "Nuke" } }) world.me.x = 1000 tick(1) assert(menu.rows[3].value == false and not cries())
-nuke(1000) assert(menu.rows[3].value == true) switch(false) assert(stored.cry == false and not cries()) switch(true) assert(stored.cry == true and not menu.footer:find("ah.wav")) nuke(1000) assert(cries())
--- Without the sound the menu says what is missing.
-world.missing = "StickySituationAudio/ah.wav" switch(true) assert(menu.footer:find("ah.wav")) switch(false) assert(not menu.footer:find("ah.wav")) world.missing = nil
+nuke(1000) assert(menu.rows[3].value == true) switch(false) assert(stored.cry == false and not cries()) switch(true) assert(stored.cry == true) nuke(1000) assert(cries())
+-- Without the sound there is no switch, and it is there again as soon as the file is.
+local heard = #did.sounds menu.on_open() assert(menu.rows[3].hidden == false)
+world.missing = "StickySituationAudio/ah.wav" menu.on_open() assert(menu.rows[3].hidden == true) world.missing = nil menu.on_open() assert(menu.rows[3].hidden == false and #did.sounds == heard)
 nuke(1000) world.people = { near, behind, edge, far, hidden, dead, safe } blast(1, 5) run(12)
 -- While it goes on the slow kind of reading stays rare, and in the end everything is as before.
 slow = 0 run(10) assert(slow < 40, slow) run(600) clean("after the nuke") local puffs = did.puffs run(5) assert(did.puffs == puffs)

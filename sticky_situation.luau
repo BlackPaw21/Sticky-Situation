@@ -1337,11 +1337,11 @@ end), UI.slider("Timer", { min = 1, max = #TIMES, step = 1, value = timer, forma
 end), UI.toggle("AH!", cry, function(on)
     cry = on
     vise.storage.set("cry", on)
+end) }, { blur = false, on_open = function()
     show()
-    if not on then return end
-    local ok, id = pcall(vise.audio.play_at, "StickySituationAudio/ah.wav", 0, 0, 0, { near = 1, far = 2, volume = 0 })
-    if not ok or not id then menu.footer = "No sound yet: add your own ah.wav." end    -- the download comes without it
-end) }, { blur = false, on_open = function() show() end })
+    local ok, id = pcall(vise.audio.play_at, "StickySituationAudio/ah.wav", 0, 0, 0, { near = 1, far = 2, volume = 0 })    -- silent, only to see whether it is there
+    menu.rows[3].hidden = not ok or not id    -- the download comes without this sound, and then there is no switch
+end })
 UI.open_with(menu, { key = KEY_MENU, pad = PAD_MENU })
 
 local function forget()    -- no nuke goes on, none is on its way, and no bomb lies out
