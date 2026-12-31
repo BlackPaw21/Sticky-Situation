@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0 (2026-12-31)
+
+- **A plane brings the nuke.** Your sticky bomb is the marker now: tap the button, and a big Böttcher 020 in olive green comes in and drops the nuke on it by parachute.
+- **A film shows it** while you stand still, on foot or in a car, or hover in a helicopter: the plane, the open bomb bay, the parachute and the way down to your bomb. Move, and you have your own view back.
+- **The world stands still during the film.** Nobody can shoot you or run you over while you watch, and the clock waits too.
+- **Several nukes make a quick compilation** of the same length: the planes side by side, one drop after the other, and every nuke on its way down to its own target.
+- **The fire is a wave now.** It starts at the bomb, rolls outwards for 7 kilometres and is gone behind it. Before, the whole land around you burned for five seconds.
+- The other five levels, the colors and the six stars are the same as before.
+- **The countdown is 15 seconds at least** and 20 at first, because the plane needs time for its way. A shorter time you had chosen becomes 20 seconds.
+- On Nuke, a bomb that is shot at calls the plane at once instead of going off at once.
+- **Copy two folders now:** `scripts` and `mods`. The new models need VISE 1.2.2 or newer.
+
 ## 0.8.1 (2026-12-30)
 
 - The beeps of the countdown are 80% quieter, both at the bomb and in your hand. Nothing else changed.

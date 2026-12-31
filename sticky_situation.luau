@@ -1,4 +1,4 @@
--- Sticky Situation 0.8.1: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
+-- Sticky Situation 0.9.0: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
 -- https://github.com/BlackPaw21/Sticky-Situation, MIT License, copyright (c) 2026 BlackPaw21
 --
 -- For VISE (scripts folder), GTA VI build 1.0.2.1. Press T (controller: LB + D-pad up); the keys are a few lines down.
@@ -7,8 +7,9 @@
 -- The game keeps one block of numbers per kind of explosion, and one record for how its blast looks. Both of the sticky bomb's
 -- are used by nothing else, so grenades and rockets stay as they are. Sticky bombs that other people throw change too.
 -- What breaks doors, safes and glass is a number of its own in that block. It is never lowered.
+-- With the nuke chosen a sticky bomb only marks the target: a plane comes and drops the nuke on it, and a film shows it (see "The plane").
 -- The nuke is made by the script: the sun becomes the light of the fireball, the game's own explosions in slow motion become the fireball
--- and its smoke the mushroom cloud, everything burns for five seconds, and a shock wave runs outwards and hits what it reaches. It goes off
+-- and its smoke the mushroom cloud, and a shock wave and a wave of fire run outwards and hit what they reach. It goes off
 -- wherever the bomb lies, from any distance. Bombs less than 400 metres apart add up to one larger nuke. Others go off one second after
 -- the other, up to three of them at full size.
 -- The flash brings six stars, unless the wanted level is switched off (max level 0, or a mission). Afterwards the Criminal Profile falls step by
@@ -60,10 +61,11 @@ local HEAR, SEE = 0x78, 0x7C
 local STICKY, BLOCK_SIZE = 1, 192            -- the sticky bomb is explosion number 1
 local LOOK, LOOK_SIZE = 0x6818372E, 0x40     -- the name of its look, and where a look keeps its size (1)
 
--- Two pieces of the game's code that use the two tables. If they differ, this is another version and nothing is touched.
+-- Pieces of the game's code that use the two tables and the number in `still`. If they differ, this is another version and nothing is touched.
 local CODE = {
     { 0xC65040, "\x89\xCA\x0F\xB7\x05\x5F\x69\xD4\x08\x48\x8D\x14\x52\x48\xC1\xE2\x06\x48\x03\x15\x48\x69\xD4\x08" },
     { 0x19BBFB1, "\x0F\xB7\x15\x28\x77\xFE\x07\x48\x85\xD2\x0F\x84\x91\x00\x00\x00\x4C\x8B\x05\x10\x77\xFE\x07" },
+    { 0x3E957CA, "\x83\x3D\xDF\x20\xCE\x06\x00" },
 }
 local BLOCKS, LOOKS = 0x99AB9A0, 0x99A36D8    -- each: address of the list, then how many
 local BLASTS = 0x7645500                       -- addresses of the 32 blasts going on now, 0 for none: kind at 0, owner at 8, place at 0x60
@@ -71,11 +73,11 @@ local HANDLES = 0x98F84A0                      -- address of the game's list of 
 local MOODS = 0xAB46930                        -- address of the list of the game's light settings, then how many
 
 local BOMB, DETONATE = 0x25EAE03C, 0x73846677  -- the weapon, and the button that sets it off
-local TIMES = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 45, 60, 90, 120, 180, 300, 600 }    -- seconds from the button to the nuke
+local TIMES = { 15, 20, 25, 30, 45, 60, 90, 120, 180, 300, 600 }    -- seconds from the button to the nuke; the plane needs the first 15
 
 local level = NORMAL
 for i, l in ipairs(LEVELS) do if l.name == vise.storage.get("level") then level = i end end
-local timer = 4                                 -- the setting "Timer": which one of TIMES
+local timer = 2                                 -- the setting "Timer": which one of TIMES
 for i, s in ipairs(TIMES) do if s == vise.storage.get("timer") then timer = i end end
 local base, changed, wait = nil, level ~= NORMAL, 0    -- base: the game in memory, 0 when it is another version
 local block, written                                    -- where the bomb's block is; which lists and level the numbers were last put for
@@ -228,8 +230,8 @@ local function hurt(e, t)
     if e.push > 20 and is_dead(e.h) then throw(e, -0.3 * e.push, 2) end    -- the air rushes back to the bomb
     return true
 end
--- A car that explodes burns for minutes, and thirty of them cost a quarter of the frame rate. So only some do (e.seen). The others fly
--- and lose their windows and, where the wave kills, their lights.
+-- The wave throws the cars, and they lose their windows and, where it kills, their lights. The fire that comes behind it makes some of them
+-- explode (see slow.ignite): thirty burning ones would cost a quarter of the frame rate.
 local function topple(e)    -- where the wave has been long ago the cars lie on their roofs and sides already, each in its own place
     local x, y, z = try("ENTITY::GET_ENTITY_COORDS", "h,b->v3", e.h, true)
     local yaw, roll = try("ENTITY::GET_ENTITY_HEADING", "h->f32", e.h), ({ 1, 1, 0.5, -0.5, 0 })[math.random(5)] * math.pi
@@ -244,9 +246,9 @@ local function wreck(e, t)
     if t < (e.again or 0) then return false end
     e.again, e.tries = t + 0.8, (e.tries or 0) + 1
     if try("ENTITY::DOES_ENTITY_EXIST", "h->b", e.h) == false then return true end
-    if e.damage > 0 and e.seen and not is_dead(e.h) then
-        try("VEHICLE::EXPLODE_VEHICLE", "h,b,b,h->", e.h, true, false, e.by)
-        if e.tries > 1 then try("VEHICLE::SET_VEHICLE_ENGINE_HEALTH", "h,f32->", e.h, -4000) end    -- some parked ones ignore the call above
+    if e.fire then    -- once only: a few parked ones ignore it, and would explode long after the fire
+        if not is_dead(e.h) then try("VEHICLE::EXPLODE_VEHICLE", "h,b,b,h->", e.h, true, false, e.by) end
+        return true
     end
     if e.tries == 1 then
         for w = 0, 7 do try("VEHICLE::SMASH_VEHICLE_WINDOW", "h,i32->", e.h, w) end
@@ -273,7 +275,7 @@ local function wreck(e, t)
         end
         e.held = held
     end
-    return not held and not (e.seen and not is_dead(e.h)) or e.tries > 5
+    return not held or e.tries > 5
 end
 local function hit()
     local people, cars = 6, 3    -- new ones a tick
@@ -294,12 +296,12 @@ end
 
 -- Is there a building or the ground between a place and a person? ENTITY::HAS_ENTITY_CLEAR_LOS_TO_COORD would be the short way,
 -- but it can crash the game.
-local function wall(h, px, py, pz, x, y, z)
+local function wall(h, px, py, pz, x, y, z)    -- and how high up it is
     local test = try("SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32", x, y, z, px, py, pz + 0.3, 1, h, 0)
     if not test then return false end
-    local hits, rest = buffer.create(16), buffer.create(16)
-    try("SHAPETEST::GET_SHAPE_TEST_RESULT_INCLUDING_MATERIAL", "i32,buf,buf,buf,buf,buf->i32", test, hits, rest, buffer.create(16), buffer.create(16), buffer.create(16)) -- vise-validate: ignore
-    return buffer.readu32(hits, 0) ~= 0
+    local hits, at, rest = buffer.create(16), buffer.create(16), buffer.create(16)
+    try("SHAPETEST::GET_SHAPE_TEST_RESULT_INCLUDING_MATERIAL", "i32,buf,buf,buf,buf,buf->i32", test, hits, at, rest, buffer.create(16), buffer.create(16)) -- vise-validate: ignore
+    return buffer.readu32(hits, 0) ~= 0, buffer.readf32(at, 8)
 end
 
 -- The nuke: what it looks like ----------------------------------------------------------------------
@@ -308,23 +310,23 @@ end
 -- So the cloud is drawn nearer to the camera and smaller by the same factor: it looks the same size, and both limits are gone.
 local EFFECTS = 0x4F45B437
 local SMOKE, FLAME, EMBERS = 0xA30B65E9, 0x18A57A72, 0x02873FC5    -- these run on until they are stopped
-local BONFIRE = 0x5E2416BA        -- so does this one, and it is a real fire of the game: it spreads and burns people, cars and the player
+local BURST = 0x17535C68          -- a ball of fire like BALL (see below), over in a second
 local FLARE = 0x49F42BA9          -- and this one, a signal flare: the glare of its light
 local DUST, CLODS = 0x17B0D783, 0x998A74D3                        -- and these are over by themselves
 local BALL, PUFF = 0xAFDA2991, 0xF4699D1B    -- how the game draws an explosion far away in the air: a ball of fire; and four round clouds at once, over a chimney (see slow)
 local BIGGEST, DRAWN = 50, 2400
 local TAU = 2 * math.pi
 local KILL, HURT = 3000, 7000    -- metres: where the wave kills, and where it throws people off their feet; the fire kills as far as that
-local BURNT = 5                  -- seconds from the flash until the land has burnt and nobody there is alive
-local STAYS = 600                -- and until the last smoke is gone
+local STAYS = 600                -- seconds from the flash until the last smoke is gone
 local CLOUD = 300                -- and until the cloud is gone
 
 local function front(t) return 450 * t + 1440 * (1 - math.exp(-t / 1.2)) end    -- metres the shock wave has gone
-local function arrival(d)                                                       -- and when it is d metres away
-    local lo, hi = 0, d / 450
+local function blaze(t) return t > 0 and front(t) * (1 - math.exp(-(t / 4) ^ 2)) or 0 end      -- and the wave of fire. It is slower at first, or nobody would see it in the white, and has caught up after 5 kilometres
+local function arrival(d, wave)                                                 -- and when it is d metres away
+    local lo, hi = 0, 3 + d / 450
     for _ = 1, 16 do
         local t = (lo + hi) / 2
-        if front(t) < d then lo = t else hi = t end
+        if (wave or front)(t) < d then lo = t else hi = t end
     end
     return hi
 end
@@ -340,11 +342,11 @@ local function grown(many) return math.min(many, 10) ^ 0.4 end
 -- The ball of fire of a normal explosion looks just like that of a hydrogen bomb, only it is over in a second. The game keeps a rule for
 -- every effect, with its speed in it. The script turns that down for the moment in which it starts one of its own, so everybody else's
 -- explosions stay as they are. It also takes the sparks away, makes the ball larger, and lets it run on, because only then it can be moved.
-local slow = { rules = {} }    -- slow.rules: the rules by effect, slow.ball: that of the ball, nil when they are not found
+local slow = { rules = {}, NEAR = 0x284B8E1B }    -- slow.rules: the rules by effect, slow.ball: that of the ball, nil when they are not found, slow.NEAR: a fire like BURST that can also be seen close to walls and the ground
 do
 local LIBRARIES = 0x7BBC050        -- addresses of the libraries of effects that are loaded, 16 at most
 local FOLLOW = 0xE7AF1A2C          -- the curve that says how much a particle follows when its effect is moved
-local PARTS = { [BALL] = { 0.001, 4 }, [PUFF] = { 4, 4, 4, 4, 0.001, 0.001, 0.001, 0.001, 0.001 }, [SMOKE] = {} }    -- how many times larger each part of an effect is drawn: no sparks, no plume
+local PARTS = { [BALL] = { 0.001, 4 }, [BURST] = { 0.001, 4 }, [slow.NEAR] = { 1, 0.001, 0.001 }, [PUFF] = { 4, 4, 4, 4, 0.001, 0.001, 0.001, 0.001, 0.001 }, [SMOKE] = {} }    -- how many times larger each part of an effect is drawn: no sparks, no plume
 for _, l in ipairs(LEVELS) do for _, f in ipairs(l.fire or {}) do PARTS[f[1]] = {} end end
 local again, pause = 0, 2          -- when to look for them once more, and how long to wait after that: it takes a moment, so ever longer
 local function bytes(at, a, b, c, d)
@@ -364,7 +366,7 @@ local function rule(id, at)
         local e = read(o[i] + 0x68, 12)
         local clock, zoom = e and buffer.readf32(e, 0), e and buffer.readf32(e, 8)
         if clock ~= 1 and clock ~= 1000 or zoom ~= 1 and math.abs(zoom - larger) > 1e-3 then return end    -- not the game's numbers, and not those of this script either
-        if id == BALL and zoom ~= 1 then o.near, o.far = 575, 600 end    -- a script that was stopped has left its own
+        if #want < 4 and zoom ~= 1 then o.near, o.far = 575, 600 end    -- a script that was stopped has left its own
     end
     return o
 end
@@ -438,12 +440,11 @@ local function grow(a, b, from, long) return function(t) return mix(a, b, (t - f
 -- A ring of effects around the bomb, or around a place of its own (x, y, z): `count` of them from second `from` to `till`, out: how
 -- far from the middle, up: how high, tilt: 0 blows upwards, 1.57 outwards, lean: how much to the side of that, spin: how fast the ring
 -- turns, tint: its colour, rough: how uneven it is, in metres of height, slow: how fast its effects run, 1 is normal, fade: seconds in
--- which it comes to be seen, from second `seen` on or from the start; it fades out again in the last quarter.
+-- which it comes to be seen, from second `seen` on or from the start; it fades out again in the last quarter. far: how far away it is, nil for the middle.
 -- place: where each one is instead, nil when the ring is done. turn: how far the ring is turned at first. close: how many metres from the
 -- camera it is drawn, at the size it is given; the others are drawn as far away as looks right.
 -- The game has room for 128 effects at a time. So one nuke never has more than MOST of its own, and three fit in at full size.
--- o.share: how much of it there is when more than three go off together, o.land: how many flames stand for the burning land,
--- o.wall: whether its wave is the first to reach the player.
+-- o.share: how much of it there is when more than three go off together, o.wall: whether its wave is the first to reach the player.
 local MOST = 35
 local function build(n, how)
     local rings = n.rings
@@ -498,25 +499,16 @@ local function build(n, how)
     -- rings of damp air around the stem and under the cap: they do not turn, they drift outwards and leave a thin, ragged disc behind
     ring({ fx = SMOKE, count = 6, from = 7, till = 19, tilt = 1.57, rough = 90, size = number(22), out = grow(350, 1700, 7, 16), up = number(1000) })
     ring({ fx = SMOKE, count = 5, turn = 0.4, from = 19, till = 34, tilt = 1.57, rough = 130, size = number(24), out = grow(400, 2200, 18, 22), up = number(2000) })
-    -- the front of the shock wave: a wall of dust that comes towards the camera
+    -- a wall of dust that comes towards the camera, a second behind the fire, or it would hide it
     if how.wall and far > 400 * n.k and far < 5000 * n.k then
-        ring({ fx = SMOKE, count = 11, from = 0.15, till = 60, tilt = 1.2, tint = dust, size = function(t) return mix(42, 14, n.k * front(t / n.k) / far) end, place = function(i, t)
-            local gone = n.k * front(t / n.k)
+        local function comes(t) return n.k * blaze(t / n.k - 1) end
+        ring({ fx = SMOKE, count = 11, from = 0.15, till = 60, tilt = 1.2, tint = dust, far = function(t) return math.max(150, far - comes(t)) end, size = function(t) return mix(42, 14, comes(t) / far) end, place = function(i, t)
+            local gone = comes(t)
             if gone > far + 100 then return nil end
             local side = math.tan((i - 6) * 0.14 / how.share) * math.max(far - gone, 150)
             return n.x + tox * gone - toy * side, n.y + toy * gone + tox * side, mix(n.z, n.cz, gone / far), math.atan2(tox, toy)
         end })
     end
-    -- the land burns, as far as the wave throws people off their feet. Near the player real fires do that (see ruins); these are the rest,
-    -- and too near they would fill the picture
-    ring({ fx = FLAME, count = how.land, from = 0.3, till = BURNT - 2, tilt = 0, size = grow(10, 40, 0.3, 0.7), place = function(i)
-        local a, r = i * 2.4, n.k * HURT * math.sqrt(i / how.land / how.share)
-        local x, y = n.x + r * math.sin(a), n.y + r * math.cos(a)
-        local dx, dy = x - n.cx, y - n.cy
-        local away = math.max(1, math.sqrt(dx * dx + dy * dy))
-        local u = math.max(1, 1200 / away)
-        return n.cx + dx * u, n.cy + dy * u, n.z - 20, a
-    end })
     -- what smokes for minutes afterwards
     for i = 1, math.floor(8 * how.share) do
         local a, r = i * 2.4, n.k * (90 + 150 * i)
@@ -537,8 +529,9 @@ local function draw_ring(n, o)
     if t < o.from then return false end
     if t >= o.till then stop_ring(o) return true end
     local mx, my, mz = o.x or n.x, o.y or n.y, o.z or n.z
-    local big = o.x and 1 or n.k    -- a larger one is drawn nearer, because the effects themselves cannot grow
-    local k = math.min(o.x and 1 or 0.48, (o.close or DRAWN) / math.max(1, math.sqrt((mx - n.cx) ^ 2 + (my - n.cy) ^ 2))) / big
+    local here = o.x or o.far    -- it stands where it is, and not nearer to the camera
+    local big = here and 1 or n.k    -- a larger one is drawn nearer, because the effects themselves cannot grow
+    local k = math.min(here and 1 or 0.48, (o.close or DRAWN) / math.max(1, o.far and o.far(t) or math.sqrt((mx - n.cx) ^ 2 + (my - n.cy) ^ 2))) / big
     local size = math.min(BIGGEST, (o.close and 1 or k * big) * o.size(t))
     local new = math.abs(size - (o.was or 0)) > 0.01 * size    -- the game is told only what has changed
     if new then o.was = size end
@@ -648,19 +641,21 @@ local GLOW, DUSK, DAWN, DAY = 13, 26, 34, 74
 if vise.ui and vise.ui.available() then
     vise.ui.on_hud(function() if blind > 0 then vise.ui.draw_rect(0, 0, 9999, 9999, 255, 255, 255, math.floor(255 * blind), 0) end end)
 end
-local function shine(all, x, y)
+local function shine(all, x, y, film)
     local n = all[#all]
     local t, gloom, fog, brown, blow, burning = n.t, 0, 0, 0, 0, 0
     for _, m in ipairs(all) do    -- near a bomb the dust and the cloud keep the day dark and brown for minutes
         local dusty, left, s = math.max(0, math.min(1, (5000 - m.d) / 3500)), math.min(1, (STAYS - m.t) / 120), m.struck and m.t - m.struck or 0
+        local b = m.swept and m.t - m.swept or 0    -- since the fire has passed
         local deep = math.min(1, dusty * 1.6) * left
         gloom = math.max(gloom, deep * smooth((m.t - DUSK) / 8))
         if m.t < t + GLOW then burning = burning + 1 end    -- as many as go off together
         if m.struck and s < 4 then blow = math.max(blow, 0.4 * force(m.d) ^ 0.5 * math.exp(-s / 0.6)) end
-        brown = math.max(brown, deep * math.min(1, s / 2))
-        -- the dust that comes with the wave: nothing is to be seen for a while, then a haze stays over the ruins
-        fog = math.max(fog, dusty * (0.08 * math.min(1, s / 0.4) * math.exp(-s / 5) + 0.007 * math.min(1, s / 9) * left))
+        brown = math.max(brown, deep * math.min(1, b / 2))
+        -- the dust that comes behind the fire: nothing is to be seen for a while, then a haze stays over the ruins
+        fog = math.max(fog, dusty * (0.08 * math.min(1, b / 0.4) * math.exp(-b / 5) + 0.007 * math.min(1, b / 9) * left))
     end
+    if film then fog = math.min(fog, 0.01) end    -- it stands still there, and would hide the bomb that comes down
     local red = t < DAWN and (t - 0.8) / 3 or 1 - (t - DAWN) / 16    -- the sky turns red-brown after the first white second
     dial("postfx_correct_col_g", math.min(mix(1, 0.6, red), mix(1, 0.82, gloom)))
     dial("postfx_correct_col_b", math.min(mix(1, 0.22, red), mix(1, 0.26, gloom)))
@@ -722,6 +717,7 @@ local nukes, spots = {}, {}       -- spots: places round the player where the wa
 local found = nil                 -- the set that takes what is near such a place
 local left, left_at = 0, -9       -- handles the game has left for scripts, and when that was read
 local due = {}                    -- nukes that go off in a moment
+local raid                        -- the plane that brings them, see below
 local quiet = 1                   -- until then new blasts are those the nuke makes itself, or older than this script
 
 -- Are n handles left? There are 1850, and the game crashes when a script wants one more. It takes them back within seconds.
@@ -737,12 +733,15 @@ end
 -- People and cars. Only what is near the player is in the game at all, so the list is made when the wave comes near.
 -- The game crashes when a few hundred cars get real physics at once. So only the nearest to the player fly and burst.
 local NEAR, CARS = 130, 45        -- metres from the player, and how many cars at most
+function slow.ignite(n, car, d)    -- it explodes when the fire is there
+    victims[#victims + 1] = { h = car, car = true, fire = true, by = n.by, at = n.began + n.k * arrival(d, blaze) }
+end
 local function gather(n, late)
     for i, all in ipairs({ World.get_all_vehicles, World.get_all_peds }) do
         local list = all(math.max(0, math.min(1024, left - 200)))    -- each one can take a handle, and a busy place has 700 of them
         left, left_at = left - #list, -9    -- how many it really was is read before the next one
         for _, h in ipairs(list) do
-            if not n.known[h] then n.queue[#n.queue + 1] = { h = h, car = i == 1, late = late } end
+            if not n.known[h] and not raid.own[h] then n.queue[#n.queue + 1] = { h = h, car = i == 1, late = late } end
         end
     end
 end
@@ -761,7 +760,7 @@ local function judge(n, me, mine, px, py)    -- what happens to them; mine: the 
             e.push = d < HURT and not e.late and n.k * (e.car and 60 or 45) * force(d) or 0
             e.damage = d < KILL and 1000 or 0
             if e.car then
-                e.away = (x - px) ^ 2 + (y - py) ^ 2
+                e.away, e.far = (x - px) ^ 2 + (y - py) ^ 2, d
                 n.park[#n.park + 1] = e
             else
                 n.known[e.h] = true
@@ -770,13 +769,8 @@ local function judge(n, me, mine, px, py)    -- what happens to them; mine: the 
                     victims[#victims + 1] = e
                     local inside = try("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", e.h, false, false, false) == true
                     if inside then e.push = 0 end
-                    if n.t < BURNT - 1 then    -- the fire: nobody lives longer than it burns, not even where the wave does not kill
-                        if d >= KILL then victims[#victims + 1] = { h = e.h, ox = e.ox, oy = e.oy, by = n.by, at = n.began + BURNT - 3 + 2.3 * math.random(), push = 0, damage = 1000 } end
-                        if not inside and n.burnt < (#nukes + #due == 1 and 8 or 2) then    -- each takes about three of the 128 effects; the others burn where they stand in the fire
-                            n.burnt = n.burnt + 1
-                            try("FIRE::START_ENTITY_FIRE", "h,f32,i32,i32->b", e.h, 1, 0, 0)
-                        end
-                    end
+                    local burns = n.began + n.k * arrival(d, blaze)    -- where the shock wave does not kill, the fire does
+                    if d >= KILL and now < burns then victims[#victims + 1] = { h = e.h, ox = e.ox, oy = e.oy, by = n.by, at = burns, push = 0, damage = 1000 } end
                 end
             end
         end
@@ -789,8 +783,8 @@ local function judge(n, me, mine, px, py)    -- what happens to them; mine: the 
         if e.away < NEAR ^ 2 and i <= (e.late and CARS or free) then
             for _, m in ipairs(e.late and nukes or { n }) do m.known[e.h] = true end    -- one that lies in the ruins is not turned over again
             n.cars = n.cars + 1
-            e.seen = not e.late and e.damage > 0 and i % (6 * (#nukes + #due)) == 1    -- burning wrecks take some of the 128 effects
             victims[#victims + 1] = e
+            if not e.late and e.damage > 0 and i % (6 * (#nukes + #due)) == 1 then slow.ignite(n, e.h, e.far) end
         end
     end
     n.park = {}
@@ -872,7 +866,8 @@ local function strike(n, me, x, y, z, mine)
     local safe = not mine and (try("INTERIOR::GET_INTERIOR_FROM_ENTITY", "h->i32", me) or 0) ~= 0 or wall(me, x, y, z, x - 40 * ox, y - 40 * oy, z + 8)
     if mine then
         local air = high > 8    -- in a helicopter or a plane
-        victims[#victims + 1] = { h = mine, car = true, air = air, down = air and n.d < KILL, ox = ox, oy = oy, at = now, push = n.d < HURT and 60 * n.k * (air and f ^ 0.5 or f) or 0, damage = n.d < 1500 and 1 or 0, by = n.by, seen = true }
+        victims[#victims + 1] = { h = mine, car = true, air = air, down = air and n.d < KILL, ox = ox, oy = oy, at = now, push = n.d < HURT and 60 * n.k * (air and f ^ 0.5 or f) or 0, damage = n.d < 1500 and 1 or 0, by = n.by }
+        if n.d < 1500 then slow.ignite(n, mine, n.d) end
     elseif n.d < HURT and not safe then
         victims[#victims + 1] = { h = me, ox = ox, oy = oy, at = now, push = 45 * n.k * f, damage = 0, by = n.by }
     end
@@ -881,93 +876,135 @@ local function strike(n, me, x, y, z, mine)
     if n.d < 4500 then
         if high < ROUND then spread(n, x, y, ground) end
         n.ox, n.oy = ox, oy
-        for i = 1, high < 40 and 9 or 0 do gust(n, x, y, z, (i - 1) % 3 * 45 - 45, ((i - 1) // 3 - 1) * 42, i % 2 == 0 and CLODS or DUST, 5) end
     end
 end
 
--- The burning land. The flash sets fire to all of the blast radius, as if a Molotov had burst everywhere at once, and when the fire goes
--- out nobody there is alive (see judge). Each fire has its place on a grid, but only those near the player are in the game, the nearest
--- first. Some of these places go on smoking. Where the player goes later things are knocked down too.
-local CELL, SIGHT = 26, 100    -- metres between two fires, and how far round the player
-local ROOM = 112               -- the game has room for 128 effects, and needs some itself where its fires spread
+-- The wave of fire. It starts at the bomb and runs outwards as far as anybody dies of it, and nothing burns behind it: it is made of balls of
+-- fire that are over in a second, and they are started where it is at that moment (see blaze). Behind it come the dust and the ruins:
+-- some places near the player smoke for minutes, each on a grid of its own. Where the player goes later things are knocked down too.
+local CELL, SIGHT = 26, 100    -- metres between two such places, and how far round the player
+local ROOM = 112               -- the game has room for 128 effects that run on, and needs some itself
 local AROUND = {}              -- the squares of the grid round the player
 for i = -4, 4 do for k = -4, 4 do AROUND[#AROUND + 1] = { i, k, i * i + k * k } end end
 table.sort(AROUND, function(a, b) return a[3] < b[3] end)
+function slow.chance(i, k) return math.sin(i * 4096 + k) * 1e4 % 1 end    -- it only looks like chance: always the same for the same square
 local function douse(n)
     for k = #n.rings, 1, -1 do
         if n.rings[k].near then stop_ring(n.rings[k]) table.remove(n.rings, k) end
     end
-    n.fires, n.embers = {}, nil
+    n.smokes, n.embers = {}, nil
 end
-local function left_over()    -- room for more effects: for those that are over in a moment, and for those that go on for minutes
-    local short, long = ROOM, ROOM
+local function left_over()    -- room for more effects
+    local free = ROOM
     for _, n in ipairs(nukes) do
-        long = long - MOST * n.share
-        for _, o in ipairs(n.rings) do
-            if o.from < n.t + 4 then short = short - o.count end
-            if o.near and o.till > BURNT then long = long - o.count end
-        end
+        free = free - MOST * n.share
+        for _, o in ipairs(n.rings) do if o.near then free = free - o.count end end
     end
-    if now < crowded then return 0, 0 end
-    return short, long
+    return now < crowded and 0 or free
 end
 local function burn(n, o)
     o.near, o.count, o.size, o.out, o.up = true, o.count or 1, number(o.size), number(o.out or 0), number(o.up or 0)
     n.rings[#n.rings + 1] = o
     return o
 end
-local function soot() return 0.14, 0.12, 0.11 end
+local function floor(x, y, z)    -- the ground, or a roof up to 40 metres above z; far away the height of the land; the sea is 0
+    local out = buffer.create(16)
+    local on = try("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "v3,buf,buf->b", x, y, z + 40, out, buffer.create(16)) == true
+    return math.max(0, on and buffer.readf32(out, 0) or try("PATH::GET_APPROX_FLOOR_FOR_POINT", "f32,f32->f32", x, y) or z)
+end
+function slow.flames(n, x, y, z, dt)
+    local CLOSE, NEXT, REACH = 200, 12, 45    -- metres: so near the camera it is the other effect; round the player it stands on a grid of its own, as far as REACH
+    local gone, was, far = n.k * blaze(n.t / n.k), n.fire or 0, n.d * n.k    -- metres it has gone, and a moment ago
+    n.fire = gone
+    if not n.swept and n.struck and gone > far + 270 then    -- it has passed the player
+        n.swept = n.t
+        for i = 1, n.ox and n.high < 40 and 9 or 0 do gust(n, x, y, z, (i - 1) % 3 * 45 - 45, ((i - 1) // 3 - 1) * 42, i % 2 == 0 and CLODS or DUST, 5) end
+    end
+    if n.swept and n.d < HURT and n.t < n.swept + 5 and n.t >= (n.out or 0) then    -- what the blow has set on fire goes out, too
+        n.out = n.t + 1
+        try("FIRE::STOP_FIRE_IN_RANGE", "v3,f32->", x, y, z, 500)
+    end
+    if gone <= was or was > n.k * HURT then return end
+    if n.ox and not n.room and gone > far - CLOSE then    -- the game shows about 500 effects at a time, and what the blow has broken takes them all
+        n.room = true
+        for _, m in ipairs(nukes) do douse(m) end
+        try("GRAPHICS::REMOVE_PARTICLE_FX_IN_RANGE", "v3,f32->", x, y, z, 130)
+    end
+    local known = slow.rules[BURST]    -- then it is drawn 4 times larger, and can be seen from further away
+    slow.wind(BURST, 1.3, true)
+    for _, c in ipairs(gone > far - REACH - 20 and was < far + REACH + 20 and AROUND or {}) do    -- round the player
+        local i, k = math.floor(x / NEXT) + c[1], math.floor(y / NEXT) + c[2]
+        local a = slow.chance(i, k)
+        local b = a * 7 % 1
+        local fx, fy = (i + b) * NEXT, (k + a * 31 % 1) * NEXT
+        local d = math.sqrt((fx - n.x) ^ 2 + (fy - n.y) ^ 2)
+        if d > was and d <= gone and c[3] * NEXT ^ 2 < REACH ^ 2 then puff(slow.NEAR, fx, fy, floor(fx, fy, z) + 0.2, 3.5 + 3 * b, 0, 0) end
+    end
+    -- the rest of the ring, as much of it as the camera would see. What is far away is drawn nearer and smaller, like the cloud
+    local tx, ty = n.x - n.cx, n.y - n.cy
+    local D, to = math.sqrt(tx * tx + ty * ty), math.atan2(tx, ty)
+    local above = 1 + math.max(0, math.min(1, (n.cz - n.z - 30) / 270))    -- 1: one looks at it from the side, 2: from high up, where it needs more and larger ones to look closed
+    n.more = (n.more or 0) + 40 * dt * n.share * above * mix(3, 1, (math.abs(far - gone) - 100) / 300)
+    while n.more >= 1 do
+        n.more, n.dice = n.more - 1, ((n.dice or 0) + 0.618034) % 1    -- never twice at the same place, and no gaps
+        local w, s = 2 * n.dice - 1, nil    -- w: to the side of the bomb, s: how far away
+        if gone < D then
+            w = w * math.asin(gone / D) * 0.98
+            s = D * math.cos(w) - math.sqrt(math.max(0, gone * gone - (D * math.sin(w)) ^ 2))
+        else    -- it has passed the camera and runs away from it
+            w = math.pi + 1.9 * w
+            s = D * math.cos(w) + math.sqrt(math.max(0, gone * gone - (D * math.sin(w)) ^ 2))
+        end
+        if s > REACH then
+            local fx, fy = n.cx + s * math.sin(to + w), n.cy + s * math.cos(to + w)
+            local fz = floor(fx, fy, s < 250 and z or -1000)
+            local wide = above * math.max(math.min(0.3 * s, 140), 0.09 * s) * (0.7 + 0.6 * (n.dice * 7 % 1)) * math.min(1, (1.05 - gone / n.k / HURT) / 0.2)    -- in the end it burns out
+            local dx, dy, dz = fx - n.cx, fy - n.cy, fz + 0.3 * wide - n.cz
+            local away_ = math.sqrt(dx * dx + dy * dy + dz * dz)
+            if away_ < CLOSE then
+                puff(slow.NEAR, fx, fy, fz + 0.2, wide / 2.2, 0, 0)
+            else
+                local k = math.min(1, (known and DRAWN or 500) / away_)
+                puff(BURST, n.cx + k * dx, n.cy + k * dy, n.cz + k * dz, k * wide / (known and 26 or 6.5), 0, 0)
+            end
+        end
+    end
+    slow.wind(BURST, nil, true)
+end
 local function ruins(x, y, z)
-    local n, best
-    for _, m in ipairs(nukes) do    -- the nearest of those that burn, or else the nearest
-        local rank = m.d + (m.t < BURNT and m.d < HURT and 0 or 1e5)
-        if m.t > 0.1 and (not best or rank < best) then n, best = m, rank end
+    local n
+    for _, m in ipairs(nukes) do    -- the nearest of those whose fire has passed
+        if m.swept and (not n or m.d < n.d) then n = m end
     end
     if not n or n.t < (n.look_round or 0) then return end
     n.look_round = n.t + 1
-    for _, m in ipairs(nukes) do if m ~= n and next(m.fires) then douse(m) end end
+    for _, m in ipairs(nukes) do if m ~= n and next(m.smokes) then douse(m) end end
     local high = try("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h->f32", try("PLAYER::PLAYER_PED_ID", "->h")) or 0
     if n.d > HURT or n.t > STAYS - 30 or high > SIGHT then
-        if next(n.fires) or n.embers then douse(n) end
+        if next(n.smokes) or n.embers then douse(n) end
         return
     end
-    for key, f in pairs(n.fires) do
-        if (f.x - x) ^ 2 + (f.y - y) ^ 2 > (SIGHT + 25) ^ 2 then
-            for _, o in ipairs(f) do o.till = 0 stop_ring(o) end
-            n.fires[key] = nil
+    for key, o in pairs(n.smokes) do
+        if (o.x - x) ^ 2 + (o.y - y) ^ 2 > (SIGHT + 25) ^ 2 then
+            o.till = 0
+            stop_ring(o)
+            n.smokes[key] = nil
         end
     end
-    local new, short, long = 6, left_over()
-    if n.t > BURNT + 1 and n.t < 60 and n.d < KILL and (n.embers or long > 3) then
-        if not n.embers then n.embers, long = burn(n, { fx = EMBERS, from = n.t, till = 60, size = 10, count = 4, out = 16, up = 7, tilt = 0 }), long - 4 end
+    local free = left_over()
+    if n.t > n.swept + 2 and n.t < 60 and n.d < KILL and (n.embers or free > 3) then
+        if not n.embers then n.embers, free = burn(n, { fx = EMBERS, from = n.t, till = 60, size = 10, count = 4, out = 16, up = 7, tilt = 0 }), free - 4 end
         n.embers.x, n.embers.y, n.embers.z = x, y, z
     end
-    local burns = n.t < BURNT - 2
     for _, c in ipairs(AROUND) do
         local i, k = math.floor(x / CELL) + c[1], math.floor(y / CELL) + c[2]
-        local key = i * 4096 + k
-        local a = math.sin(key) * 1e4 % 1    -- looks like chance, but is always the same for the same place
-        if not n.fires[key] and short > 1 and (burns or a < 0.1) then
+        local key, a = i * 4096 + k, slow.chance(i, k)
+        if a < 0.1 and free > 0 and not n.smokes[key] then    -- small and few, or they hide the cloud
             local b = a * 7 % 1
-            local fx, fy, size = (i + b) * CELL, (k + a * 31 % 1) * CELL, 6 + 8 * b
-            local off = (fx - x) ^ 2 + (fy - y) ^ 2
-            local share = (HURT - math.sqrt((fx - n.x) ^ 2 + (fy - n.y) ^ 2) / n.k) / (HURT - KILL)
-            -- where the wave does not kill, the player may stay out of the flames
-            if a < 0.9 * math.min(1, 0.4 + share) and off < SIGHT ^ 2 and (n.d < KILL or off > (size + 4) ^ 2) then
-                local out = buffer.create(16)
-                local on = try("MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD", "v3,buf,buf->b", fx, fy, z + 40, out, buffer.create(16)) == true
-                local fz = on and buffer.readf32(out, 0) or 0
-                local f = { x = fx, y = fy }
-                n.fires[key] = f
-                if fz > 0.4 then    -- not on the sea
-                    if burns then f[1] = burn(n, { fx = BONFIRE, x = fx, y = fy, z = fz, from = n.t, till = BURNT - 1.4 + b, size = size, tilt = 0 }) end
-                    if a < 0.1 and long > 0 then    -- small and few, or they hide the cloud
-                        long = long - 1
-                        f[#f + 1] = burn(n, { fx = SMOKE, x = fx, y = fy, z = fz, from = math.max(n.t, BURNT + 0.5), till = STAYS - 30, size = size / 8, tilt = 0.2, tint = soot })
-                    end
-                    short, new = short - #f, new - 1
-                    if new == 0 then n.look_round = 0 break end    -- the rest in the next tick
-                end
+            local fx, fy = (i + b) * CELL, (k + a * 31 % 1) * CELL
+            local fz = (fx - x) ^ 2 + (fy - y) ^ 2 < SIGHT ^ 2 and floor(fx, fy, z)
+            if fz and fz > 0.4 then    -- not on the sea
+                n.smokes[key], free = burn(n, { fx = SMOKE, x = fx, y = fy, z = fz, from = n.t, till = STAYS - 30, size = 0.75 + b, tilt = 0.2, tint = function() return 0.14, 0.12, 0.11 end }), free - 1
             end
         end
     end
@@ -990,7 +1027,7 @@ local function storm(n, x, y, z, sum)
         sum.strong = math.max(sum.strong, (0.5 + 2 * f) * (1 - t / 9))
     end
     sum.rages = sum.rages or t > 0.7 and t < 65
-    if n.ox and n.high < 40 and t < 8 and n.t >= (n.gust or 0) then    -- gusts, fewer and fewer
+    if n.ox and n.swept and n.high < 40 and t < 8 and n.t >= (n.gust or 0) then    -- gusts, fewer and fewer
         n.gust = n.t + 0.12 + 0.07 * t
         gust(n, x, y, z, -45 + 60 * math.random(), 90 * math.random() - 45, DUST, 3 + 2 * math.random())
     end
@@ -1048,14 +1085,14 @@ function blame.cracks(n) try("PLAYER::_SET_STORY_CHARACTER_TEMPERAMENT_CONDITION
 function blame.read()
     return try("PLAYER::_GET_STORY_CHARACTER_TEMPERAMENT_VALUE", "u32->f32", blame.who), try("PLAYER::_GET_STORY_CHARACTER_TEMPERAMENT_CONDITION", "u32->i32", blame.who)
 end
-function blame.start()
+function blame.start(n)
     if not blame.at then
         blame.who = try("PLAYER::_GET_CURRENT_PLAYER_ID", "->u32")
         local value, cracks = blame.read()
         if not value or not cracks or cracks >= 3 then return end
         blame.value, blame.had, blame.last = value, cracks, nil
     end
-    if not blame.crack then blame.at = now + BURNT + 1 end    -- when all are dead
+    if not blame.crack then blame.at = now + 1.5 + (n.d < HURT and n.k * arrival(n.d, blaze) or 4.5) end    -- when all are dead
 end
 function blame.stop() blame.at, blame.had, blame.crack = nil, nil, nil end
 function blame.step(value, cracks)
@@ -1108,14 +1145,14 @@ local function start_nuke(x, y, z, by, how)
     end
     quiet = math.max(quiet, now + 1)
     blame.stars()
-    blame.start()
     for _, m in ipairs(nukes) do douse(m) end    -- the new cloud needs the room
     local many = how.many or 1
     if #due == 0 and #bombs == 0 then    -- the bombs themselves, unseen in the white
         for h in pairs(owners) do try("WEAPON::EXPLODE_PROJECTILES", "h,u32->", h, BOMB) end
         owners, spent = {}, {}
     end
-    local n = { x = x, y = y, z = z, by = by, many = many, k = grown(many), t = 0, began = now, cx = cx, cy = cy, cz = cz, d = away(x, y, z) / grown(many), rings = {}, known = {}, queue = {}, park = {}, fires = {}, burnt = 0, cars = 0, look = 0, share = how.share }
+    local n = { x = x, y = y, z = z, by = by, many = many, k = grown(many), t = 0, began = now, cx = cx, cy = cy, cz = cz, d = away(x, y, z) / grown(many), rings = {}, known = {}, queue = {}, park = {}, smokes = {}, cars = 0, look = 0, share = how.share }
+    blame.start(n)
     pcall(slow.find, true)    -- nobody sees the picture stand still in the white
     build(n, how)
     local full = how.share
@@ -1142,9 +1179,10 @@ local function run_nukes(dt)
     local young = nukes[#nukes].t
     slow.see(young < CLOUD)
     slow.light(young < 4 or young > CLOUD)
+    for _, e in ipairs(raid.on and victims or {}) do e.at = e.at + dt end    -- in the film the world stands still, and so does an earlier nuke
     for i = #nukes, 1, -1 do
         local n = nukes[i]
-        n.t = n.t + dt
+        if raid.on then n.began = n.began + dt else n.t = n.t + dt end
         n.d = math.max(1, math.sqrt((n.x - x) ^ 2 + (n.y - y) ^ 2 + (n.z - z) ^ 2)) / n.k
         -- the cloud is drawn from here; it follows the camera slowly, or the smoke would smear
         local dx, dy, dz = cx - n.cx, cy - n.cy, cz - n.cz
@@ -1152,12 +1190,13 @@ local function run_nukes(dt)
         local u = far > 1500 and 1 or math.min(1, 15 * dt / math.max(far, 0.1))
         n.cx, n.cy, n.cz = n.cx + dx * u, n.cy + dy * u, n.cz + dz * u
         local k = 1
-        while n.rings[k] do    -- the cloud first, then the fires near the player
+        while n.rings[k] do    -- the cloud first, then the smoke near the player
             if draw_ring(n, n.rings[k]) then table.remove(n.rings, k) else k = k + 1 end
         end
+        slow.flames(n, x, y, z, dt)
         storm(n, x, y, z, sum)
         if i == #nukes then
-            shine(nukes, cx, cy)
+            shine(nukes, cx, cy, raid.on)
             ruins(x, y, z)
         end
         local comes = n.d - front(n.t / n.k)    -- metres the wave has still to go
@@ -1171,11 +1210,7 @@ local function run_nukes(dt)
             gather(n, late)
         end
         judge(n, me, mine, x, y)
-        if n.t > BURNT - 0.3 and not n.out then
-            n.out = true    -- what it has spread to, too
-            if n.d < HURT then try("FIRE::STOP_FIRE_IN_RANGE", "v3,f32->", x, y, z, 500) end
-        end
-        if n.d < HURT then    -- and nobody
+        if n.d < HURT then    -- nobody new comes there
             for _, name in ipairs(EMPTY) do try(name, "f32->", 0) end
         end
         if n.t > STAYS then finish(i) end
@@ -1216,6 +1251,16 @@ local function paint(b)
     try("GRAPHICS::_SET_LIGHTS_INTENSITY_FOR_ENTITY", "h,f32->", b.h, lamp[1])
     try("GRAPHICS::_SET_LIGHTS_RANGE_FOR_ENTITY", "h,f32->", b.h, lamp[2])
 end
+local function cover(b)    -- the highest thing above it, a roof, a bridge or the water: there the nuke comes down. Far from the player none of it can be found
+    local there, z = wall(b.h, b.x, b.y, b.z, b.x, b.y, b.z + 400)
+    local sea = buffer.create(8)
+    if try("WATER::GET_WATER_HEIGHT", "v3,buf->b", b.x, b.y, b.z, sea) == true then there, z = true, math.max(there and z or b.z, buffer.readf32(sea, 0)) end
+    b.top = { b.x, b.y, there and z or b.z }
+    for i = 0, 7 do    -- and the sides from which the sky above it is seen
+        local a = i * TAU / 8
+        if not wall(b.h, b.x + 6 * math.sin(a), b.y + 6 * math.cos(a), b.top[3] + 0.9, b.x, b.y, b.top[3] + 60) then b.top[#b.top + 1] = a end
+    end
+end
 local function follow(me)
     local h, x, y, z = newest(me)
     if h and not names[h] then
@@ -1225,22 +1270,28 @@ local function follow(me)
     end
     if now < look_at then return end    -- on Nuke a new bomb is looked for in every tick, but where they all are only five times a second
     look_at = now + 0.2
-    for i = #bombs, 1, -1 do
-        if not find(bombs[i]) and not LEVELS[level].nuke then table.remove(bombs, i) else paint(bombs[i]) end    -- gone off
+    local function tend(b)    -- no when it is gone
+        if not find(b) then return false end
+        paint(b)
+        if not b.top and try("ENTITY::IS_ENTITY_ATTACHED", "h->b", b.h) == true then cover(b) end
+        return true
     end
+    for i = #bombs, 1, -1 do if not tend(bombs[i]) and not LEVELS[level].nuke then table.remove(bombs, i) end end    -- gone off
+    for _, b in ipairs(count and count.marks or {}) do tend(b) end    -- those whose plane is on its way
 end
-local function places(apart)    -- of every heap of bombs, each nearer to the next one than that, the one in the middle, and how many they are
+local function places(apart, from)    -- of every heap of bombs, each nearer to the next one than that, the one in the middle, and how many they are
     local list = {}
-    for i, b in ipairs(bombs) do
+    from = from or bombs
+    for i, b in ipairs(from) do
         b.heap = { b }
         for k = 1, i - 1 do
-            local o, mine = bombs[k], b.heap
+            local o, mine = from[k], b.heap
             if o.heap ~= mine and (b.x - o.x) ^ 2 + (b.y - o.y) ^ 2 < apart ^ 2 then
                 for _, m in ipairs(mine) do m.heap, o.heap[#o.heap + 1] = o.heap, m end
             end
         end
     end
-    for _, b in ipairs(bombs) do
+    for _, b in ipairs(from) do
         if b.heap[1] == b then
             local x, y, n, best, near = 0, 0, #b.heap, nil, math.huge
             for _, m in ipairs(b.heap) do x, y = x + m.x / n, y + m.y / n end
@@ -1253,23 +1304,524 @@ local function places(apart)    -- of every heap of bombs, each nearer to the ne
     end
     return list
 end
-local function fire(me)
+-- The plane -----------------------------------------------------------------------------------------
+-- It is there to be looked at: the nuke goes off when its time has come, with the plane or without it. The plane is the game's own Böttcher 020
+-- in another colour. What hangs on it, the nuke and the parachute are models of this mod (mods/stream/addon, made by make_models.py).
+-- Where everything is depends on nothing but the seconds until the flash, so the film can begin late and end at any time.
+raid = (function()    -- a function of its own: a script has room for 200 names, and it is full
+local raid = { LEAD = 18, DROP = 9, PAUSE = 11, list = {}, own = {}, black = 0 }    -- LEAD: seconds before the flash at which the plane is called; PAUSE: so long after a nuke none is called for a bomb that was shot at
+local JET = "0x719E595BD68E4625"                -- the Böttcher 020 -- vise-validate: model-hash
+local LIVERY, COAT, OLIVE = 0x08F77CFA, 0x805D8F10, 0x2A143911    -- the game gives it one of ten liveries, some with a red tail: this one is plain, and its coat becomes olive
+local MODELS = { parts = "sticky_bomber", nuke = "sticky_nuke", chute = "sticky_chute" }
+local RACK, BELOW, TAIL = 9.5, -9.22, -3.84     -- where the nuke hangs, metres in front of the middle of the plane and above it, and where its tail is
+local REST, GEAR = 1200, 1                      -- so high above the player the plane is made, and there it stands for a second: only then do its wheels go up
+local SPEED, HIGH, CLEAR = 130, 200, 60         -- metres a second, and how high it flies: above the target, and above every house and hill on its way
+local DROP, OPEN = raid.DROP, 0.9               -- seconds before the flash at which the nuke leaves the plane, and after that until its parachute opens
+local ON, DOWN = 0.8, 1.5                       -- how fast the parachute brakes it: in how many seconds two thirds of the change are done, onwards and downwards
+local NOSE = 4                                  -- metres from its middle to its nose, which touches the target at the flash
+local REACH = SPEED * (OPEN + ON * (1 - math.exp((OPEN - DROP) / ON)))    -- so far the nuke still flies on after the drop
+local STORY = raid.LEAD - 1.5                   -- the film begins so many seconds before the flash
+
+local function fallen(e, u)    -- u seconds after the drop: metres onwards and down, and how steep it falls
+    if u < OPEN then return SPEED * u, 4.905 * u * u, math.atan2(9.81 * u, SPEED) end
+    local s, v = u - OPEN, 9.81 * OPEN
+    local a, b = math.exp(-s / ON), math.exp(-s / DOWN)
+    return SPEED * (OPEN + ON * (1 - a)), 4.905 * OPEN ^ 2 + e.sinks * s - (e.sinks - v) * DOWN * (1 - b), math.atan2(e.sinks - (e.sinks - v) * b, SPEED * a)
+end
+local function plane_at(e, s)    -- s: seconds until the flash, so it is negative. After the drop the plane turns away and climbs
+    local u = s + DROP
+    local turn = math.max(0, u - 1)
+    local on, right, up = SPEED * u - REACH - RACK, 1.7 * e.side * turn * turn, turn * turn
+    return e.x + e.dx * on + e.dy * right, e.y + e.dy * on - e.dx * right, e.z + NOSE + e.high - BELOW + up,
+        e.yaw - e.side * math.atan(3.4 * turn / SPEED), e.side * math.rad(20 * smooth(turn / 2.5) + 0.7 * math.sin(s)), math.rad(2.5) * smooth(turn / 2)
+end
+local function from(e, s, right, on, up)    -- a place seen from the plane
+    local x, y, z, yaw = plane_at(e, s)
+    local dx, dy = -math.sin(yaw), math.cos(yaw)
+    return x + dy * right + dx * on, y - dx * right + dy * on, z + up
+end
+local function nuke_at(e, s)    -- and how steep it falls: its nose follows its way, and it swings on the parachute
+    local u = s + DROP
+    if u < 0 then
+        local x, y, z = from(e, s, 0, RACK, BELOW)
+        return x, y, z, 0
+    end
+    local on, down, steep = fallen(e, u)
+    local swing = u > OPEN and math.rad(9) * math.exp(-(u - OPEN) / 2.2) * math.sin(3.7 * (u - OPEN)) or 0
+    return e.x + e.dx * (on - REACH), e.y + e.dy * (on - REACH), e.z + NOSE + e.high - down, -steep * math.min(1, u / OPEN) + swing
+end
+local function put_at(h, x, y, z, pitch, roll, yaw)
+    try("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", h, x, y, z, false, false, false, 0)
+    try("ENTITY::SET_ENTITY_ROTATION", "h,v3,i32,b->", h, pitch, roll, yaw, 2, true)
+end
+local function hang(h, on, right, front, up) try("ENTITY::ATTACH_ENTITY_TO_ENTITY", "h,h,i32,v3,v3,b,b,b,b,i32->", h, on, 0, right, front, up, 0, 0, 0, false, false, false, false, 2) end
+
+local function aim(e, dt)    -- where the nuke comes down: on the bomb that marks the target, or on the roof above it. The bomb can stick to a car that drives
+    local b = e.b
+    find(b)
+    local z = math.max(b.z, try("PATH::GET_APPROX_FLOOR_FOR_POINT", "f32,f32->f32", b.x, b.y) or b.z)
+    e.sx, e.sy = -0.8 * e.dx, -0.8 * e.dy    -- the camera beside it: in free air 6 metres away, on the side where the plane comes from, or right on it
+    if b.top and (b.x - b.top[1]) ^ 2 + (b.y - b.top[2]) ^ 2 < 9 then
+        local best = -2
+        z = math.max(z, b.top[3])
+        for i = 4, #b.top do
+            local dx, dy = math.sin(b.top[i]), math.cos(b.top[i])
+            if -dx * e.dx - dy * e.dy > best then best, e.sx, e.sy = -dx * e.dx - dy * e.dy, 6 * dx, 6 * dy end
+        end
+    end
+    local u = dt and 1 - math.exp(-4 * dt) or 1
+    e.x, e.y, e.z = mix(e.x or 0, b.x, u), mix(e.y or 0, b.y, u), mix(e.z or 0, z, u)
+end
+local function height(e, dx, dy)    -- how high above the target it has to fly on this course
+    local top = 0
+    for s = -1400, 1100, 100 do top = math.max(top, try("PATH::GET_APPROX_HEIGHT_FOR_POINT", "f32,f32->f32", e.x + dx * s, e.y + dy * s) or 0) end
+    return math.max(HIGH, top + CLEAR - e.z)
+end
+local late = {}    -- what the game is still making for a plane that is not wanted any more
+local function delete(key, h) try(key == "plane" and "VEHICLE::DELETE_VEHICLE" or "OBJECT::DELETE_OBJECT", "buf->", buffer.fromstring(h)) end
+local function tidy()
+    for id, key in pairs(late) do
+        local state, h = try("VISE::_CREATE_RESULT", "u32->i32,h", id)
+        if state ~= 1 then
+            if state == 2 and h then delete(key, h) end
+            try("VISE::_CREATE_RELEASE", "u32->b", id)
+            late[id] = nil
+        end
+    end
+end
+local function clear(e)
+    for key, id in pairs(e.wait or {}) do late[id] = key end
+    for _, key in ipairs({ "chute", "nuke", "parts", "plane" }) do
+        if e[key] then delete(key, e[key]) end
+        if key == "plane" and e.plane then raid.own[e.plane] = nil end
+        e[key] = nil
+    end
+    for id in pairs(e.voices) do pcall(vise.audio.stop, id) end
+    e.gone = true
+end
+local function voice(e, file, who, p, s, o)    -- a sound that goes along with the plane or the nuke
+    local x, y, z = who(p, s)
+    local ok, id = pcall(vise.audio.play_at, "StickySituationAudio/" .. file .. ".wav", x, y, z, o)
+    if ok and id then e.voices[id] = who end
+end
+
+function raid.call(list)    -- a plane for each of these bombs. b.at says when its nuke goes off
+    local me = try("PLAYER::PLAYER_PED_ID", "->h")
+    local x, y, z = try("ENTITY::GET_ENTITY_COORDS", "h,b->v3", me, true)
+    if not z then return end
+    local last = { b = list[#list], dx = 0, dy = 0 }    -- the nearest one. It comes towards the player, a little from the side, unless that is over high houses or hills
+    aim(last)
+    local to, dx, dy, low = math.atan2(x - last.x, y - last.y), 0, 1, math.huge
+    for _, turn in ipairs({ 35, -35, 75, -75, 115, -115, 0, 180 }) do
+        local a = to + math.rad(turn)
+        local high = height(last, math.sin(a), math.cos(a))
+        if high < low - 30 then low, dx, dy, last.side = high, math.sin(a), math.cos(a), turn > 0 and 1 or -1 end
+    end
+    local sun = read(base + SUNLIGHT, 12)
+    for i, b in ipairs(list) do    -- all on the same course, so they fly side by side
+        local x = x + 90 * (i - 1)    -- and are not made inside each other, or the wheels stay down
+        local e = { b = b, dx = dx, dy = dy, yaw = math.atan2(-dx, dy), side = last.side, voices = {}, wait = {} }
+        aim(e)
+        e.high = height(e, dx, dy)
+        local s, v = DROP - OPEN, 9.81 * OPEN    -- the parachute is as large as it must be, so that the nuke is down in time from any height
+        local full = DOWN * (1 - math.exp(-s / DOWN))
+        e.sinks = (e.high - 4.905 * OPEN ^ 2 - v * full) / (s - full)
+        e.light = sun and buffer.readf32(sun, 0) * dy - buffer.readf32(sun, 4) * dx < 0 and -1 or 1    -- the side the sun shines on, for the camera
+        e.lamp = 4000 + 4e7 * math.max(0, sun and buffer.readf32(sun, 8) or 0)    -- how bright the red light at the target must be to show, at night and in the sun
+        e.wait.plane = try("VISE::_CREATE_VEHICLE_TRACKED", "u64,v3,f32->u32", JET, x, y, z + REST, e.yaw) or 0
+        for key, model in pairs(MODELS) do e.wait[key] = try("VISE::_CREATE_OBJECT_TRACKED", "u64,v3,b->u32", vise.mm3_64(model), x, y, z + REST, false) or 0 end
+        raid.list[#raid.list + 1] = e
+    end
+end
+local function arrive(e, s)    -- what the game has made by now. False when something is missing for good
+    for key, id in pairs(e.wait) do
+        local state, h = try("VISE::_CREATE_RESULT", "u32->i32,h", id)
+        if state == 2 and h then
+            e.wait[key], e[key] = nil, h
+            try("VISE::_CREATE_RELEASE", "u32->b", id)
+            try("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", h, false, false, false)
+            try("ENTITY::SET_ENTITY_LOD_DIST", "h,i32->", h, 9000)
+            try("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, true)
+            if key == "plane" then    -- the paint in this very moment, or the game shows it in white for a second
+                raid.own[h] = true
+                try("VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH", "h,u32->", h, LIVERY)
+                try("VEHICLE::_REMOVE_MOD_ITEM_FROM_VEHICLE", "h,u32->", h, try("VEHICLE::_GET_CURRENT_MOD_ITEM_IN_SLOT_ON_VEHICLE", "h,u32->u32", h, COAT) or 0)
+                try("VEHICLE::_ADD_MOD_ITEM_TO_VEHICLE", "h,u32,b->", h, OLIVE, false)
+                try("VEHICLE::SET_VEHICLE_ENGINE_ON", "h,b,b,b->", h, true, true, false)
+                try("VEHICLE::CONTROL_LANDING_GEAR", "h,i32->", h, 1)
+                e.up = now + GEAR
+            end
+        elseif state ~= 1 or s > -DROP then
+            return false
+        end
+    end
+    if next(e.wait) then return true end
+    e.wait = nil
+    hang(e.parts, e.plane, 0, 0, 0)
+    hang(e.nuke, e.plane, 0, RACK, BELOW)
+    hang(e.chute, e.nuke, 0, TAIL, 0)
+    try("ENTITY::SET_ENTITY_VISIBLE", "h,b,b->", e.chute, false, false)
+    return true
+end
+-- In a film of several nukes all the planes fly with the one that is shown, whose turn it is: the k-th of the others stands in for itself,
+-- with the target of that one, but beside and behind it. Every nuke still comes down at its own target when the film is over.
+local function flank(e, shown, k)
+    local row = (k + 1) // 2
+    local right, back = (k % 2 == 1 and -75 or 75) * shown.light * row, 60 * row
+    return setmetatable({ x = shown.x + shown.dy * right - shown.dx * back, y = shown.y - shown.dx * right - shown.dy * back, z = shown.z + 6 * row,
+        high = shown.high, sinks = shown.sinks }, { __index = e })
+end
+local function fly(e, s, dt, p)    -- p: as whom, itself or what flank says
+    if e.wait and not arrive(e, s) then
+        vise.log("Sticky Situation: no plane this time, the game did not load it. Is the folder mods/stream/addon of this mod there?")
+        return clear(e)
+    end
+    if e.wait or now < e.up then return end
+    aim(e, dt)
+    p = p or e
+    if not e.flies then
+        e.flies = true
+        try("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", e.plane, false)
+        voice(e, "plane", plane_at, p, s, { near = 70, far = 2600, volume = 0.8 })
+    end
+    local x, y, z, yaw, roll, pitch = plane_at(p, s)
+    put_at(e.plane, x, y, z, pitch, roll, yaw)
+    local u = s + DROP
+    local a, b, c = from(p, s, 0, RACK, -7.9)    -- the lamp in the bomb bay: red, and green for the drop
+    try("GRAPHICS::DRAW_LIGHT_WITH_RANGE", "v3,i32,i32,i32,f32,f32->", a, b, c, u < -0.35 and 255 or 40, u < -0.35 and 25 or 255, u < -0.35 and 10 or 60, 9, 60)
+    local k = (u - OPEN) / 0.45    -- how far the parachute is open
+    if k <= 0 and e.k then    -- a film of several nukes shows the drop more than once
+        e.k = nil
+        try("ENTITY::SET_ENTITY_VISIBLE", "h,b,b->", e.chute, false, false)
+    end
+    if u < 0.3 and u < (e.loose or 0) then    -- the drop is shown once more, so the nuke hangs on its plane again
+        e.loose, e.cloth = nil, nil
+        hang(e.nuke, e.plane, 0, RACK, BELOW)
+    end
+    if u >= 0 then
+        if not e.loose then
+            try("ENTITY::DETACH_ENTITY", "h,b,b->", e.nuke, false, false)
+            try("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", e.nuke, true)
+            if p == e then voice(e, "release", nuke_at, p, s, { near = 40, far = 900, volume = 2.2 }) end
+        end
+        e.loose = u    -- so long it has been falling
+        local nx, ny, nz, steep = nuke_at(p, s)
+        put_at(e.nuke, nx, ny, nz, steep, 0, e.yaw)
+        if u > OPEN then    -- a lamp under the cloth: at night the parachute glows
+            local back, up = 9 * math.cos(steep), -9 * math.sin(steep)
+            try("GRAPHICS::DRAW_LIGHT_WITH_RANGE", "v3,i32,i32,i32,f32,f32->", nx - e.dx * back, ny - e.dy * back, nz + up, 255, 214, 150, 18, 1500)
+        end
+        if u > OPEN and s % 1 < 0.25 then try("GRAPHICS::DRAW_LIGHT_WITH_RANGE", "v3,i32,i32,i32,f32,f32->", nx - e.dx * 2.5, ny - e.dy * 2.5, nz - 1, 255, 25, 10, 12, 60) end    -- it blinks, so it can be seen at night
+        if u > OPEN - 0.35 and not e.cloth then
+            e.cloth = true
+            if p == e then voice(e, "chute", nuke_at, p, s, { near = 30, far = 900, volume = 2 }) end
+        end
+        if k > 0 and (e.k or 0) < 8 then    -- it fills, a little too far at first
+            if not e.k then try("ENTITY::SET_ENTITY_VISIBLE", "h,b,b->", e.chute, true, false) end
+            e.k = k
+            try("OBJECT::_SET_OBJECT_SCALE", "h,f32->", e.chute, k < 1 and mix(0.12, 1.12, smooth(k)) or 1 + 0.12 * math.exp(1.4 * (1 - k)) * math.cos(4 * (k - 1)))
+        end
+    end
+    for id, who in pairs(e.voices) do
+        local vx, vy, vz = who(p, s)
+        pcall(vise.audio.move, id, vx, vy, vz)
+    end
+    listen_until = math.max(listen_until, now + 1)
+end
+
+-- The film -------------------------------------------------------------------------------------------
+-- Seven views, each from its second on, the last one is the player's own. Each says where the camera is, where it looks, how wide it sees (degrees)
+-- and how much it trembles. s: seconds until the flash, u: how far this view has got, 0 to 1, k: 0, or in a film of several nukes how often it was there before.
+local SHOTS = {
+    { -STORY, function(e, s, u, k)    -- it comes towards us and roars past
+        local past = k > 0 and -14.2 or -13.7
+        local x, y, z = from(e, past, 26 * e.light, 0, -15)
+        local a, b, c = from(e, s, 0, 0, -3)
+        return x, y, z, a, b, c, mix(20, 68, ((s + STORY) / (past + STORY - 0.1)) ^ 3), 0.1 + 1.2 * math.exp(-((s - past - 0.05) / 0.4) ^ 2)
+    end },
+    { -13, function(e, s, u)    -- in front of its wing, and it overtakes us
+        local x, y, z = from(e, s, e.light * mix(46, 40, u), mix(58, 34, u), mix(-9, 1, u))
+        local a, b, c = from(e, s, 0, mix(12, 2, u), -2)
+        return x, y, z, a, b, c, 46, 0.16
+    end },
+    { -10.4, function(e, s, u, k)    -- under the open bomb bay, in front of the nuke
+        local x, y, z = from(e, s, (k % 2 == 0 and 6 or -6) * e.light, RACK + mix(12, 10, u), -14)
+        local a, b, c = from(e, s, 0, RACK, BELOW)
+        local nx, ny, nz = nuke_at(e, s)
+        local v = smooth((s + DROP) / 0.6)
+        return x, y, z, mix(a, nx, v), mix(b, ny, v), mix(c, nz, v), 50, 0.3
+    end },
+    { OPEN - DROP, function(e, s, u)    -- the parachute opens, the camera swings around it, and the plane leaves
+        local nx, ny, nz = nuke_at(e, s)
+        local a, r = math.rad(mix(80, 165, smooth(u))), mix(25, 31, u)
+        local right, on = r * math.sin(a) * e.light, r * math.cos(a)
+        return nx + e.dy * right + e.dx * on, ny - e.dx * right + e.dy * on, nz + mix(-3, 13, smooth(u)), nx, ny, nz + mix(5.5, 8, smooth(u)), 66, 0.25
+    end },
+    { -5.2, function(e, s, u, k)    -- behind the nuke, and down it goes to the bomb that blinks
+        local nx, ny, nz = nuke_at(e, s)
+        local a = 2 * k    -- each time from another side
+        local dx, dy = e.dx * math.cos(a) - e.dy * math.sin(a), e.dx * math.sin(a) + e.dy * math.cos(a)
+        return nx - dx * 5, ny - dy * 5, nz + 9, nx + dx * 1.1, ny + dy * 1.1, nz - 11, 72, 0.35
+    end },
+    { -3, function(e, s)    -- from the bomb, and down it comes
+        local nx, ny, nz = nuke_at(e, s)
+        return e.x + e.sx, e.y + e.sy, math.max(e.z, 0.5) + 1.2, nx, ny, nz + mix(8, 2, (s + 3) / 2.1), mix(28, 36, (s + 3) / 2.1), 0.12
+    end },
+    { -0.9 },
+}
+local function all(e, s, u)    -- in front of all of them: the nukes drop, the parachutes open, and the planes thunder over us
+    local nx, ny, nz = nuke_at(e, s)
+    local far, side = mix(110, 58, smooth(u)), 18 * e.light
+    return nx + e.dx * far + e.dy * side, ny + e.dy * far - e.dx * side, nz + mix(-22, -9, u), nx - e.dx * 20, ny - e.dy * 20, nz + mix(2, 9, u), 68, 0.3
+end
+-- The views one after the other: from when on, what, of whom, at what moment of its flight, and k. Several nukes make a quick film: all planes together,
+-- one drop after the other, all parachutes, how each one falls to its target, and the end is that of the first.
+local function film_of(list)
+    local lead, n, film = list[1], #list, {}
+    if n == 1 then
+        for i, v in ipairs(SHOTS) do film[i] = { v[1], v[2], lead, v[1], 0 } end
+        return film
+    end
+    local function add(at, view, e, from, k) film[#film + 1] = { at, view, e, from or at, k or 0 } end
+    local drops = math.min(n, 8 - n)
+    local each, at = 6.5 / (drops + n), -11.9
+    add(-STORY, SHOTS[1][2], lead, nil, 1)
+    add(-13.3, SHOTS[2][2], lead)
+    for i = 1, drops do
+        add(at, SHOTS[3][2], list[i], -DROP - 0.4 * each, i - 1)
+        at = at + each
+    end
+    add(at, all, lead, -DROP)
+    at = at + 2.4
+    for i = n, 1, -1 do
+        add(at, SHOTS[i % 2 == 0 and 4 or 5][2], list[i], nil, i - 1)
+        at = at + each
+    end
+    add(SHOTS[6][1], SHOTS[6][2], lead)
+    add(-0.9)
+    return film
+end
+local MOVES = { "INPUT_MOVE_LR", "INPUT_MOVE_UD", "INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_JUMP", "INPUT_ENTER", "INPUT_AIM",
+    "INPUT_VEH_FLY_YAW_LEFT", "INPUT_VEH_FLY_YAW_RIGHT", "INPUT_COVER", "INPUT_OPEN_WHEEL_MENU", "INPUT_PHONE" }
+local cam, shot, film, music, speed = nil, nil, nil, nil, nil
+local function look(s, x, y, z, a, b, c, fov, shake)
+    local pitch, yaw = math.atan2(c - z, math.sqrt((a - x) ^ 2 + (b - y) ^ 2)), math.atan2(x - a, b - y)
+    local k = math.rad(shake)
+    pitch = pitch + k * (math.sin(17 * s) + 0.6 * math.sin(41 * s + 1) + 0.8 * math.sin(3.1 * s))
+    yaw = yaw + k * (math.sin(19 * s + 2) + 0.6 * math.sin(37 * s) + 0.8 * math.sin(2.3 * s + 1))
+    try("CAMERA::SET_CAM_COORD", "i32,v3,b->", cam, x, y, z, true)
+    try("CAMERA::SET_CAM_ROT", "i32,v3,i32,b->", cam, pitch, k * math.sin(2.7 * s), yaw, 2, true)
+    try("CAMERA::SET_CAM_FOV", "i32,f32->", cam, fov)
+    if music then pcall(vise.audio.move, music, x, y, z) end
+end
+-- During the film the world and its clock stand still: nobody shoots at the player or runs them over. The mod goes on, as it has its own clock.
+-- 0.01 is as good as still: the game moves on by 1/3000 of a second per picture at least, that is a seventh of a second in the whole film. With 0 or with its pause it can stop for good.
+-- Every tick, because another mod may do the same with the speed of its own: a trainer slows the world down while its menu is open, and that can close in the middle of the film
+local function still(on)
+    local fast = (base or 0) + 0xAB778B0    -- the game has seven speeds and runs at the lowest, or at the highest while this number is not 0: so a trainer makes it faster
+    if on then
+        local was = try("MISC::_GET_SCRIPT_TIME_SCALE", "->f32") or 1
+        if not speed or math.abs(was - 0.01) > 0.001 then speed = was end    -- not ours: what another mod wants now
+        local b = read(fast, 4)
+        if b and buffer.readu32(b, 0) ~= 0 then
+            raid.fast = true
+            put(fast, 0)
+        end
+        try("MISC::SET_TIME_SCALE", "f32->", 0.01)
+    elseif speed then
+        try("MISC::SET_TIME_SCALE", "f32->", speed)
+        if raid.fast and speed > 1 then put(fast, 1) end
+        speed, raid.fast = nil, nil
+    end
+end
+local function plain()    -- the world goes on, and the game's own film camera is off
+    still(false)
+    if raid.dark or cam then try("CAMERA::_FORCE_CINEMATIC_CAM_RENDERING", "b,b->", false, false) end
+    raid.dark = nil
+end
+local function ends(e, me)    -- back to the player; with e they look towards the target
+    plain()
+    if not cam then return end
+    if not raid.wide then raid.black = now + 0.1 end    -- the game's film camera goes a moment later than ours
+    try("CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", false, false, 0, true, false, 0)
+    try("CAMERA::DESTROY_CAM", "i32,b->", cam, false)
+    raid.rest = now + 0.3
+    try("STREAMING::LOAD_SCENE_STOP", "->")
+    if music then pcall(vise.audio.stop, music) end
+    cam, shot, music, raid.on = nil, nil, nil, false
+    if not e then return end
+    local x, y = try("ENTITY::GET_ENTITY_COORDS", "h,b->v3", me, true)
+    local head = try("ENTITY::GET_ENTITY_HEADING", "h->f32", me)
+    if head and y then try("CAMERA::_CUT_GAMEPLAY_CAM_TO_RELATIVE_HEADING_AND_PITCH", "f32,f32->", (math.atan2(x - e.x, e.y - y) - head + math.pi) % TAU - math.pi, 0.05) end
+end
+local function touches()    -- does the player want to do something?
+    for _, name in ipairs(MOVES) do
+        if math.abs(try("PAD::GET_CONTROL_NORMAL", "i32,u32->f32", 0, vise.joaat(name)) or 0) > 0.4 then return true end
+    end
+    return false
+end
+local function show_film(first, r)    -- r: seconds until the first flash. Returns whom the film shows and at what moment of its flight
+    local me = try("PLAYER::PLAYER_PED_ID", "->h")
+    if not me then return end
+    local last = SHOTS[#SHOTS][1]
+    local alive = not is_dead(me) and try("CAMERA::IS_SCREEN_FADED_IN", "->b") == true and try("ANIMSCENE::_IS_CUTSCENE_PLAYING", "->b") ~= true and not UI.busy()
+    if r >= last then
+        raid.wanted = false
+        return ends(first, me)
+    end
+    if cam then
+        if not alive or touches() then
+            raid.film_over = true
+            return ends()
+        end
+        -- no bomb is thrown blindly, and the game does not write THROW and DROP into the picture
+        for _, name in ipairs({ "INPUT_ATTACK", "INPUT_THROW_CANCEL" }) do try("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, vise.joaat(name), true) end
+    else
+        raid.wanted = not raid.film_over and alive and r >= -raid.LEAD and r < last - 1.5
+        local theirs = try("CAMERA::IS_CINEMATIC_IDLE_CAM_RENDERING", "->b") or try("CAMERA::IS_CINEMATIC_CAM_RENDERING", "->b")    -- the game's own film camera, for those who stand around or sit in a car
+        -- not while the player does something, and not into a scene of the story
+        if not raid.wanted or touches() or (try("ENTITY::GET_ENTITY_SPEED", "h->f32", me) or 9) > 1 or not (theirs or try("CAMERA::IS_GAMEPLAY_CAM_RENDERING", "->b")) then return plain() end
+        if not first.flies or r < -STORY then return end
+        for _, e in ipairs(raid.list) do    -- the others may be there in a moment, or the paint: the first plane after the start of the game can be white until then
+            if now < first.up + 1.5 and (not e.flies or try("VEHICLE::_IS_VEHICLE_GRAPHICS_READY", "h->b", e.plane) == false) then return end
+        end
+        -- On foot that camera runs under ours: then the game leaves out the small map, the weapon and its texts. But it must run first, which nobody should see, so the film begins with a moment of black.
+        -- In a car the game often shows them all the same. There the black above and below the picture is wide enough to cover them
+        raid.wide = try("PED::IS_PED_IN_ANY_VEHICLE", "h,b->b", me, false) == true
+        if not raid.wide then
+            raid.dark = (raid.dark or 0) + 1
+            if raid.dark > 60 then    -- the game has no camera for us: rather no film than a black picture
+                raid.film_over = true
+                return plain()
+            end
+            still(true)
+            try("CAMERA::_FORCE_CINEMATIC_CAM_RENDERING", "b,b->", true, false)
+            if raid.dark < 5 or raid.dark < 12 and not theirs then return end
+        end
+        film = {}
+        for _, e in ipairs(raid.list) do if e.flies then film[#film + 1] = e end end
+        film = film_of(film)
+    end
+    if not raid.wide then try("CAMERA::_FORCE_CINEMATIC_CAM_RENDERING", "b,b->", true, false) end
+    local i = 1
+    while r >= film[i + 1][1] do i = i + 1 end
+    local new = i ~= shot and try("CAMERA::CREATE_CAMERA", "u32,b->i32", vise.joaat("DEFAULT_SCRIPTED_CAMERA"), true) or -1    -- at times the game says no (-1), then the cut comes a moment later
+    local old = cam
+    if new >= 0 then    -- a cut: a camera of its own for every view, or the picture is smeared
+        cam, shot, raid.on, raid.dark = new, i, true, nil
+        try("CAMERA::SET_CAM_FAR_CLIP", "i32,f32->", cam, 30000)
+    end
+    if not cam then return end
+    still(true)
+    local at, view, e, from, k = table.unpack(film[shot])
+    local s = from + r - at
+    look(s, view(e, s, (r - at) / (film[shot + 1][1] - at), k))
+    if new >= 0 then
+        try("CAMERA::RENDER_SCRIPT_CAMS", "b,b,i32,b,b,i32->", true, false, 0, true, false, 0)
+        if old then
+            try("CAMERA::DESTROY_CAM", "i32,b->", old, false)
+        elseif r < 1 - STORY then
+            local ok, id = pcall(vise.audio.play_at, "StickySituationAudio/dread.wav", 0, 0, 0, { near = 1e6, far = 2e6, volume = 0.45 })
+            music = ok and id or nil
+        end
+    end
+    -- The game loads only one land in full: that round the target, and in the end that round the player again, or they see water instead of ground for a second.
+    -- That begins a moment before the last view, which shows only sky, so that nobody sees things vanish
+    local home = r > film[#film - 1][1] - 0.3
+    if first.home ~= home then
+        first.home = home
+        local x, y, z = first.x, first.y, first.z + 30
+        if home then x, y, z = try("ENTITY::GET_ENTITY_COORDS", "h,b->v3", me, true) end
+        try("STREAMING::LOAD_SCENE_STOP", "->")
+        try("STREAMING::LOAD_SCENE_START_SPHERE", "v3,f32,i32->i32", x, y, z, 400, 0)
+    end
+    local lit = 1 - 2 * (r % 1)    -- the bomb blinks with its beep, and so bright that one sees where the nuke comes down. The game does not show its lamp from afar
+    if s > -DROP and lit > 0 then try("GRAPHICS::DRAW_LIGHT_WITH_RANGE", "v3,i32,i32,i32,f32,f32->", e.x, e.y, e.z + 6, 255, 0, 0, 40, lit * e.lamp) end
+    return e, s
+end
+
+function raid.run(dt)
+    local first
+    tidy()
+    if raid.rest then    -- whoever has not touched anything for long is shown from all sides by the game. Not after the film, but the call that ends that would begin it otherwise
+        local round = try("CAMERA::IS_CINEMATIC_IDLE_CAM_RENDERING", "->b") == true
+        if round then try("CAMERA::_TRIGGER_CINEMATIC_CAM_EXIT", "->") end
+        if round or now > raid.rest then raid.rest = nil end
+    end
+    for i = #raid.list, 1, -1 do
+        local e = raid.list[i]
+        if now - e.b.at > 0.1 then clear(e) end    -- in the flash nobody sees it go
+        if e.gone then table.remove(raid.list, i) elseif not first or e.b.at < first.b.at then first = e end
+    end
+    local shown, s, k
+    if first then shown, s = show_film(first, now - first.b.at) else ends() raid.wanted, raid.film_over = false, false end
+    k = 0
+    for _, e in ipairs(raid.list) do
+        if e == shown then
+            fly(e, s, dt)
+        elseif shown and e.flies then    -- a moment later each, so that not everything happens at once
+            k = k + 1
+            fly(e, s - 0.2 * k, dt, flank(e, shown, k))
+        else
+            fly(e, now - e.b.at, dt)
+        end
+    end
+end
+function raid.off()    -- everything away
+    ends()
+    for _, e in ipairs(raid.list) do clear(e) end
+    tidy()
+    raid.list, raid.wanted, raid.film_over = {}, false, false
+end
+return raid
+end)()
+
+function raid.send()    -- the planes take off
     local GAP = 1    -- seconds from one nuke to the next when several bombs go off
-    local list = places(APART)
-    for _, b in ipairs(bombs) do b.d = away(b.x, b.y, b.z) end
+    local list, only = places(APART), count.only
+    count.marks, bombs = bombs, {}
+    if only then    -- one was shot at: the nuke comes down on that one, and only its own heap goes off
+        for _, b in ipairs(count.marks) do if b.heap ~= only.heap then bombs[#bombs + 1] = b end end
+        count.marks, list = only.heap, { only }
+    end
+    for _, b in ipairs(list) do b.d = away(b.x, b.y, b.z) end
     table.sort(list, function(a, b) return a.d > b.d end)    -- the nearest last: the sun stays over it
     while #list > 2 * AT_ONCE do table.remove(list, 1) end
+    for i, b in ipairs(list) do b.at = now + count.left + (i - 1) * GAP end
+    count.list = list
+    raid.call(list)
+end
+function raid.call_off()    -- the plane flies home, and the bombs are only bombs again
+    for _, b in ipairs(count and count.marks or {}) do bombs[#bombs + 1] = b end
+    count = nil
+    raid.off()
+end
+local function fire(me)    -- the time is up
+    local list, all = count.list, count.marks
+    if LEVELS[level].nuke then    -- a bomb that was planted while the planes were on their way counts as well
+        for _, b in ipairs(bombs) do all[#all + 1] = b end
+        bombs = {}
+    end
+    places(APART, all)
+    for _, b in ipairs(list) do b.many = 0 end
+    for _, b in ipairs(all) do
+        local to, near = nil, math.huge
+        for _, o in ipairs(list) do
+            local d = (b.x - o.x) ^ 2 + (b.y - o.y) ^ 2
+            if o.heap == b.heap and d < near then to, near = o, d end
+        end
+        if to then to.many, spent[#spent + 1] = to.many + 1, b else bombs[#bombs + 1] = b end    -- one that lies far from all of them has no plane: it waits for the next tap
+    end
     local first, soon = nil, math.huge
     for _, b in ipairs(list) do
-        b.at, b.by = #due > 0 and due[#due].at + GAP or now, me
+        b.d, b.by = away(b.x, b.y, b.z), count.by == NOBODY and NOBODY or me
         local k = grown(b.many)
         local comes = b.at + k * arrival(b.d / k)
-        b.share, b.land = math.min(1, AT_ONCE / #list), #list == 1 and #nukes == 0 and 24 or (#list == 1 or b.d < k * HURT) and 4 or 12
+        b.share = math.min(1, AT_ONCE / #list)
         if comes < soon then first, soon = b, comes end
         due[#due + 1] = b
     end
     first.wall = true
-    bombs = {}
 end
 local function set_off()    -- those whose time has come
     while due[1] and now >= due[1].at do
@@ -1280,9 +1832,9 @@ local function set_off()    -- those whose time has come
         start_nuke(b.x, b.y, math.max(b.z, floor), b.by, b)
     end
 end
-local function start()
-    count = { left = TIMES[timer] }
-    vise.log("Sticky Situation: countdown of " .. TIMES[timer] .. " seconds")
+local function start(by, only)    -- only: a bomb that was shot at. It calls the plane at once, and for its own heap only
+    count = { left = only and raid.LEAD or TIMES[timer], by = by, only = only }
+    vise.log("Sticky Situation: countdown of " .. count.left .. " seconds")
 end
 local function watch_bombs(dt)
     if not base or base == 0 then return end
@@ -1294,18 +1846,26 @@ local function watch_bombs(dt)
     if down and not was_down then tapped = now end
     was_down = down
     if #due == 0 and now >= look_at - (nuke and 0.2 or 0) then follow(me) end
-    if not nuke then return end
-    if down and now < tapped + TAP and #bombs > 0 and not count and not UI.busy() then start() end
+    if nuke and down and now < tapped + TAP and #bombs > 0 and not count and not UI.busy() then start() end
+    local free = nuke and not count and #due == 0 and (#nukes == 0 or nukes[#nukes].t > raid.PAUSE)
+    for _, b in ipairs(free and bombs or {}) do
+        if b.hit then    -- shot at, burnt or thrown by somebody else. One plane after the other
+            start(b.hit, b)
+            b.hit = nil
+            break
+        end
+    end
     if not count then return end
-    try("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, DETONATE, true)
+    if nuke then try("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, DETONATE, true) end
     local before = math.ceil(count.left)
-    count.left = count.left - dt
+    count.left = count.list and count.list[1].at - now or count.left - dt    -- one clock with the planes
     local full = math.ceil(count.left)    -- seconds, for the beeps: one every ten, and one each for the last ten
+    if not count.list and count.left <= raid.LEAD then raid.send() end
     if count.left <= 0 then
-        count = nil
         fire(me)
+        count = nil
     elseif full < before and (full <= 10 or full % 10 == 0) then
-        for _, b in ipairs(places(20)) do sound("beep", b.x, b.y, b.z, { near = 30, far = 250, volume = 0.3 }) end
+        for _, b in ipairs(places(20, count.marks)) do sound("beep", b.x, b.y, b.z, { near = 30, far = 250, volume = 0.3 }) end
         local x, y, z = camera()
         if z then sound("beep", x, y, z, { near = 30, far = 250, volume = 0.1 }) end    -- the remote control in the player's hand
     end
@@ -1313,10 +1873,21 @@ end
 
 -- On the screen while it counts: the sign for radiation and the time that is left.
 local function clock(s) return string.format("%d:%02d", s // 60, s % 60) end
+function raid.frame(draw, look, cap, line)    -- a picture as wide as in the cinema. The black below it has room for the time
+    local w, h = draw.width(), draw.height()
+    local bar = math.max((raid.wide and 0.197 or 0.1) * h, (h - w / 2.39) / 2)    -- in a car it covers the small map
+    draw.rect(0, 0, w, bar, { 0, 0, 0, 1 })
+    draw.rect(0, h - bar, w, bar, { 0, 0, 0, 1 })
+    local big, small = draw.cap_size(cap, "condensed"), draw.cap_size(line, "condensed")
+    UI.text(string.format("%.1f", math.max(0, count.left)), w / 2, h - (bar + cap) / 2, { size = big, face = "condensed", capline = true, align = "center", color = count.left <= 10 and look.colors.pink or nil })
+    UI.text("Move to end the film", bar / 2, h - (bar + line) / 2, { size = small, face = "condensed", capline = true, color = { 190, 190, 198, 1 } })
+end
 UI.hud(function()
     if not count or UI.busy() then return end
     local draw, look = UI.draw, UI.look
     local h, cap, line = look.hud.timer_h, look.hud.title_cap, look.hud.line_cap
+    if raid.dark or now < raid.black then return draw.rect(0, 0, draw.width(), draw.height(), { 0, 0, 0, 1 }) end
+    if raid.on then return raid.frame(draw, look, cap, line) end
     local big, small, pad, sign = draw.cap_size(cap, "condensed"), draw.cap_size(line, "condensed"), 20, h - 16
     local w = 2 * pad + sign + 48 + draw.measure("DETONATION", small, "condensed", 0.8) + draw.measure("00:00", big, "condensed")
     local x, y = UI.anchor("top", w, h)
@@ -1326,6 +1897,10 @@ UI.hud(function()
     UI.text("DETONATION", x + pad + sign + 16, y + (h - line) / 2, { size = small, face = "condensed", capline = true, tracking = 0.8 })
     UI.text(last and string.format("%.1f", math.ceil(count.left * 10) / 10) or clock(math.ceil(count.left)), x + w - pad, y + (h - cap) / 2,
         { size = big, face = "condensed", capline = true, align = "right", color = last and look.colors.pink or nil })
+    if raid.wanted then
+        draw.rect(x, y + h + 4, w, line + 28, { 32, 32, 44, 0.85 })
+        UI.text("Stop to watch the plane", x + w / 2, y + h + 18, { size = small, face = "condensed", capline = true, align = "center" })
+    end
 end)
 
 -- Blasts of the game --------------------------------------------------------------------------------
@@ -1339,25 +1914,19 @@ local function on_blast(x, y, z, by)
         local function known(list)
             for i, b in ipairs(list) do if (b.x - x) ^ 2 + (b.y - y) ^ 2 < 400 then return i end end
         end
+        if count and count.marks and known(count.marks) then return end    -- the plane is on its way already
         local i = known(bombs)
         if not i then
             if known(spent) then return table.remove(spent, known(spent)) end
             i = #bombs + 1
             bombs[i] = { h = NOBODY, x = x, y = y, z = z }
+            cover(bombs[i])
         end
         -- While the arm still swings from the throw, or the player aims, the game is faster than this script and sets the bombs off itself
         -- as soon as the button goes down. That is only a small pop, and the nuke comes when the time is up.
-        if count or now < tapped + 1 then return count or start() end
-        -- Shot at, burnt or thrown by somebody else: it goes off at once and takes its heap along.
-        places(APART)
-        local one = bombs[i]
-        for k = #bombs, 1, -1 do
-            if bombs[k].heap == one.heap then
-                local b = table.remove(bombs, k)
-                if b ~= one then spent[#spent + 1] = b end
-            end
-        end
-        return start_nuke(x, y, z, by, { share = 1, land = #nukes == 0 and 24 or 4, wall = true, many = #one.heap })
+        if not count and now < tapped + 1 then return start() end
+        bombs[i].hit = by
+        return
     end
     for _, f in ipairs(l.fire or {}) do
         slow.wind(f[1], f[3], true)
@@ -1413,7 +1982,8 @@ local names = {}
 for i, l in ipairs(LEVELS) do names[i] = l.name end
 local function span(s) return s < 60 and s .. " s" or s % 60 == 0 and s // 60 .. " min" or clock(s) .. " min" end
 return UI.menu("Sticky Situation", { UI.choice("Sticky Bombs", names, level, function(_, i)
-    level, changed, count = i, true, nil
+    level, changed = i, true
+    if count and not (count.list and count.left < raid.DROP) then raid.call_off() end    -- a nuke that falls cannot be called back
     vise.storage.set("level", LEVELS[i].name)
     show()
     vise.log("Sticky Situation: " .. LEVELS[i].name .. ", " .. menu.footer)
@@ -1427,12 +1997,14 @@ UI.open_with(menu, { key = KEY_MENU, pad = PAD_MENU })
 
 local function forget()    -- no nuke goes on, none is on its way, and no bomb lies out
     due, bombs, spent, owners, count = {}, {}, {}, {}, nil
+    raid.off()
     blame.stop()
     while #nukes > 0 do finish(1) end
 end
 -- A script that reloads or stops leaves the game as it was.
 local function stop()
     level = NORMAL
+    raid.call_off()
     for _, b in ipairs(bombs) do paint(b) end
     if blame.had then blame.cracks(blame.had) end
     forget()
@@ -1450,8 +2022,9 @@ local function is_story(me)
     return ok_p and shared == 0
 end
 
-vise.on_tick(function(dt)
+local function step(dt)
     now = now + dt
+    raid.run(dt)    -- before the screen is drawn: the film and the black round it must come and go in the same picture
     UI.tick(dt)
     if locked then return end
     watch_bombs(dt)
@@ -1480,6 +2053,12 @@ vise.on_tick(function(dt)
         if #nukes == 0 then pcall(slow.find) end    -- the game may be loading that very moment
         if #nukes == 0 and LEVELS[level].nuke then find_sun() end
     end
+end
+vise.on_tick(function(dt)
+    local ok, why = pcall(step, dt)
+    if ok then return end
+    raid.off()    -- VISE stops a script that makes a mistake. A film must not stop with it, or the world would stand still for good
+    error(why, 0)
 end)
 
-vise.log("Sticky Situation 0.8.1: loaded, " .. LEVELS[level].name)
+vise.log("Sticky Situation 0.9.0: loaded, " .. LEVELS[level].name)

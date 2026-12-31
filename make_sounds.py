@@ -58,3 +58,70 @@ def nuke(seconds, far):
 
 save("nuke", nuke(28, False), drive=3)
 save("nuke_far", nuke(36, True), drive=2.5)
+
+# The film: what one hears of the plane and its bomb ------------------------------------------------
+# Four old jet engines from the side: a deep roar that never stands still, and the thin whistle of their fans. Loud everywhere, so the distance can
+# do the rest. It comes up in the first second and dies away in the last three.
+def plane(seconds):
+    t = np.arange(int(seconds * RATE)) / RATE
+    x = 1.5 * noise(len(t), 40, 260) * (0.75 + 0.25 * noise(len(t), 0.7, 6))
+    x += 0.8 * noise(len(t), 260, 1400) * (0.8 + 0.2 * noise(len(t), 2, 14))
+    x += 0.25 * noise(len(t), 1400, 6500)
+    for f, loud in (2110, 0.05), (2143, 0.05), (2590, 0.035), (3170, 0.02):    # the fans, not quite in tune
+        x += loud * np.sin(2 * np.pi * np.cumsum(f * (1 + 0.004 * noise(len(t), 0.2, 2))) / RATE)
+    x += 0.35 * np.sin(2 * np.pi * np.cumsum(58 + 1.5 * noise(len(t), 0.3, 2)) / RATE)
+    pitch = 1.05 - 0.27 * np.tanh((t - 3.2) / 0.28)    # 3.2 seconds after the start it flies past the camera, and the tone drops
+    x = np.interp(np.cumsum(pitch) / RATE % seconds, t, x)
+    return x * np.clip(t / 1, 0, 1) * np.clip((seconds - t) / 3, 0, 1)
+
+def knock(n, f, ring): u = np.arange(n) / RATE; return np.sin(2 * np.pi * f * u) * np.exp(-u / ring)
+
+# The hooks open: two heavy clacks of steel and the thud of eight tons that leave the rack.
+def release():
+    n = int(1.4 * RATE)
+    x, t = np.zeros(n), np.arange(n) / RATE
+    for at, loud in (0.0, 0.8), (0.11, 1.0):
+        k = int(at * RATE)
+        for f, l, ring in (410, 1, 0.05), (1130, 0.5, 0.07), (1870, 0.35, 0.05), (2960, 0.2, 0.03): x[k:] += loud * l * knock(n - k, f, ring)
+        x[k:] += loud * noise(n - k, 700, 6000) * np.exp(-t[: n - k] / 0.012)
+    k = int(0.13 * RATE)
+    x[k:] += 1.6 * np.sin(2 * np.pi * np.cumsum(38 + 50 * np.exp(-t[: n - k] / 0.05)) / RATE) * np.exp(-t[: n - k] / 0.22)
+    x[k:] += 0.35 * noise(n - k, 60, 500) * np.exp(-t[: n - k] / 0.35)
+    return x
+
+# The parachute: cloth that runs out, a clap when it fills, and then it flutters in the wind of the fall.
+def chute(seconds):
+    t = np.arange(int(seconds * RATE)) / RATE
+    x = 0.5 * noise(len(t), 500, 5000) * np.clip(t / 0.35, 0, 1) ** 2 * (t < 0.35)
+    k = int(0.35 * RATE); u = t[: len(t) - k]
+    x[k:] += 1.8 * noise(len(u), 70, 600) * np.exp(-u / 0.12) + 1.3 * np.sin(2 * np.pi * np.cumsum(45 + 60 * np.exp(-u / 0.06)) / RATE) * np.exp(-u / 0.2)
+    flap = np.clip(noise(len(u), 5, 13), 0, 1) ** 2
+    x[k:] += (0.5 * noise(len(u), 120, 900) * (0.35 + flap) + 0.25 * noise(len(u), 900, 4000) * flap) * np.clip(u / 0.3, 0, 1)
+    return x * np.clip((seconds - t) / 0.4, 0, 1)
+
+# Under the film: a deep tone that swells for its whole length, a pulse that beats ever faster, and in the last seconds a hiss that climbs. Then
+# silence, half a second before the flash.
+def dread(seconds):
+    t = np.arange(int(seconds * RATE)) / RATE
+    u = t / seconds
+    x = np.zeros(len(t))
+    for f, loud in (36.7, 1.0), (55.0, 0.7), (58.3, 0.45), (73.4, 0.35), (110.4, 0.18), (116.5, 0.12):
+        saw = sum(np.sin(2 * np.pi * f * k * t + k) / k for k in range(1, 6))
+        x += loud * saw * (0.8 + 0.2 * np.sin(2 * np.pi * (0.13 + f / 900) * t))
+    x = sosfilt(butter(2, 420, fs=RATE, output="sos"), x) * (0.25 + 0.75 * u ** 1.5)
+    beat, at = np.zeros(len(t)), 0.0
+    while at < seconds - 0.2:    # from one beat a second to four
+        k = int(at * RATE); v = t[: min(len(t) - k, RATE // 2)]
+        beat[k: k + len(v)] += (0.5 + 0.8 * at / seconds) * np.sin(2 * np.pi * np.cumsum(42 + 70 * np.exp(-v / 0.03)) / RATE) * np.exp(-v / 0.11)
+        at += 1 / (1 + 3 * (at / seconds) ** 2)
+    x = 0.55 * x + 1.5 * beat
+    climb = np.clip((u - 0.6) / 0.4, 0, 1)
+    sweep = np.sin(2 * np.pi * np.cumsum(220 * 2 ** (2.2 * climb)) / RATE) + np.sin(2 * np.pi * np.cumsum(223.5 * 2 ** (2.2 * climb)) / RATE)
+    x += climb ** 2 * (0.5 * noise(len(t), 1500, 9000) + 0.16 * sweep)
+    return x * np.clip(t / 0.6, 0, 1) * np.clip((seconds - t) / 0.03, 0, 1)
+
+if __name__ == "__main__":
+    save("plane", plane(26), 0.9, 1.4)
+    save("release", release(), 0.9)
+    save("chute", chute(11), 0.9)
+    save("dread", dread(15.5), 0.9, 1.8)
