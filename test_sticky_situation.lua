@@ -3,7 +3,7 @@ local BASE, BLOCKS_AT, NAMES_AT, LIST_AT, LOOK_AT = 0x7FFB2C970000, 0x1E00000000
 local LOOK = 0x6818372E
 math.atan2 = math.atan2 or math.atan
 local world, did    -- the people, cars and button of the fake game; what the script did to it
-local mem, writes, stored, tick, unload, menu, kit_change, hud, white, set_timer, countdown, screen, bar, whole
+local mem, writes, stored, tick, unload, menu, kit_change, hud, white, set_timer, set_film, countdown, screen, bar, whole
 local slow = 0    -- reads outside the program file, which take 6 ms each in the game
 
 local function poke(at, s) for i = 1, #s do mem[at + i - 1] = s:byte(i) end end
@@ -58,6 +58,7 @@ package.loaded.world_helpers = { get_all_peds = function(n) return listed(world.
 package.loaded.ui_kit = { tick = function() if world.air and countdown then screen, bar = {}, 0 countdown() end end, open_with = function() end,
     choice = function(_, names, i, fn) kit_change = function(k) fn(names[k], k) end return { options = names, index = i } end,
     slider = function(name, o, fn) assert(name == "Timer" and o.min == 1 and o.step == 1) set_timer = fn return o end,
+    toggle = function(name, on, fn) assert(name == "Cutscene") set_film = fn return { value = on } end,
     menu = function(_, rows, o) menu = { rows = rows, on_open = o.on_open } return menu end,
     hud = function(f) countdown = f end, busy = function() return world.menu end, anchor = function(_, w) return 960 - w / 2, 48 end,
     image = function(file) screen[#screen + 1] = file end, text = function(t, _, _, o) screen[#screen + 1] = t .. (type(o.color) == "string" and o.color or "") end,
@@ -279,7 +280,7 @@ assert(near.dead and behind.dead and near.by == world.me and math.abs(near.dead 
 assert(edge.dead and did.hits[edge] == 3 and math.abs(edge.pushed - arrival(2900)) < 0.25)
 assert(far.pushes and not did.hits[hidden] and not did.hits[dead] and did.hits[world.me] == 1 and world.me.damage > 300)
 assert(did.flung[far][1] > 3 and did.flung[far][3] > 1, "not thrown away from the bomb")
-local blow = did.sounds[1] assert(#did.sounds == 1 and #menu.rows == 2)
+local blow = did.sounds[1] assert(#did.sounds == 1 and #menu.rows == 3)
 assert(blow.file == "StickySituationAudio/nuke.wav" and math.abs(blow.at - arrival(1000)) < 0.11)
 assert(#did.nukes == 1 and did.puffs > 5 and did.most > 30 and did.most <= 128, did.most)
 -- The fire kills whoever the wave has left alive, for 7 kilometres, and nobody before it is there.
@@ -786,6 +787,12 @@ drop(3, { timer = 1 }) while not did.off do run(0.05) end assert(did.cuts == 10,
 drop(2, { slow = 1 }) while not did.off do run(0.05) end assert(did.cuts == 8, did.cuts) run(5) tidy("a plane that comes a little late")
 drop(2, { slow = 4 }) run(5.2) assert(world.shown) while not did.off do run(0.05) end assert(did.cuts == 6, did.cuts) run(5) assert(#did.nukes == 2) tidy("a plane that comes late")
 sky(1000) world.me.speed = 3 push() run(8) assert(not world.shown and look():find("Stop to watch the plane"), look()) world.me.speed = 0 run(1) assert(world.shown) run(12) tidy("a late film")
+-- The switch: without the film nothing asks for it, the world goes on and the nuke comes on time. The choice is kept, and can be changed under way.
+sky(1000) assert(menu.rows[3].value == true) set_film(false) assert(stored.cutscene == false) t0 = push()
+for _ = 1, 190 do run(0.1) assert(not world.shown and not world.forced and world.speed == world.own and not look():find("plane")) end assert(did.first and not did.film)
+run(1.2) assert(#did.nukes == 1 and math.abs(did.nukes[1] - t0 - 20) < 0.16) tidy("the film is off")
+start({ stored = { level = "Nuke", cutscene = false } }) assert(menu.rows[3].value == false) start({ stored = { level = "Nuke", cutscene = true } }) assert(menu.rows[3].value == true)
+sky(1000) set_film(false) push() run(8) assert(not world.shown) set_film(true) assert(stored.cutscene == true) run(1) assert(world.shown) run(12) tidy("switched on under way")
 -- In a car the game's film camera stays off, and the black covers the small map. A camera of the game for those who do nothing is ended with the film.
 sky(1000, { car = true }) push() run(8) look() assert(world.shown and not world.forced and bar > 210) run(13) tidy("in a car")
 sky(1000, { idle = true }) push() run(8) assert(world.shown and world.idle) run(13) assert(not world.idle) tidy("after a rest")

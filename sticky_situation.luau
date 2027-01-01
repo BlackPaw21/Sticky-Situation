@@ -1,4 +1,4 @@
--- Sticky Situation 0.9.0: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
+-- Sticky Situation 0.9.1: how hard sticky bombs hit, from "opens the safe, hurts nobody" to a hydrogen bomb.
 -- https://github.com/BlackPaw21/Sticky-Situation, MIT License, copyright (c) 2026 BlackPaw21
 --
 -- For VISE (scripts folder), GTA VI build 1.0.2.1. Press T (controller: LB + D-pad up); the keys are a few lines down.
@@ -1677,7 +1677,7 @@ local function show_film(first, r)    -- r: seconds until the first flash. Retur
         -- no bomb is thrown blindly, and the game does not write THROW and DROP into the picture
         for _, name in ipairs({ "INPUT_ATTACK", "INPUT_THROW_CANCEL" }) do try("PAD::DISABLE_CONTROL_ACTION", "i32,u32,b->", 0, vise.joaat(name), true) end
     else
-        raid.wanted = not raid.film_over and alive and r >= -raid.LEAD and r < last - 1.5
+        raid.wanted = not raid.skip and not raid.film_over and alive and r >= -raid.LEAD and r < last - 1.5
         local theirs = try("CAMERA::IS_CINEMATIC_IDLE_CAM_RENDERING", "->b") or try("CAMERA::IS_CINEMATIC_CAM_RENDERING", "->b")    -- the game's own film camera, for those who stand around or sit in a car
         -- not while the player does something, and not into a scene of the story
         if not raid.wanted or touches() or (try("ENTITY::GET_ENTITY_SPEED", "h->f32", me) or 9) > 1 or not (theirs or try("CAMERA::IS_GAMEPLAY_CAM_RENDERING", "->b")) then return plain() end
@@ -1978,6 +1978,7 @@ local function show()
     menu.footer = many > 1 and string.format("%d bombs, %.1f km away. Kill for %.0f km.", many, km, grown(many) * HURT / 1000) or string.format("Bomb %.1f km away. Tap to detonate.", km)
 end
 menu = (function()    -- a function of its own: a script has room for 200 names, and it is full
+raid.skip = vise.storage.get("cutscene") == false
 local names = {}
 for i, l in ipairs(LEVELS) do names[i] = l.name end
 local function span(s) return s < 60 and s .. " s" or s % 60 == 0 and s // 60 .. " min" or clock(s) .. " min" end
@@ -1991,6 +1992,9 @@ end), UI.slider("Timer", { min = 1, max = #TIMES, step = 1, value = timer, forma
     timer = i
     menu.rows[2].format = span(TIMES[i])    -- the slider moves over the places in TIMES and shows this text
     vise.storage.set("timer", TIMES[i])
+end), UI.toggle("Cutscene", not raid.skip, function(on)    -- off: the plane comes all the same, and the player keeps their own view
+    raid.skip = not on
+    vise.storage.set("cutscene", on)
 end) }, { blur = false, on_open = function() show() end })
 end)()
 UI.open_with(menu, { key = KEY_MENU, pad = PAD_MENU })
@@ -2061,4 +2065,4 @@ vise.on_tick(function(dt)
     error(why, 0)
 end)
 
-vise.log("Sticky Situation 0.9.0: loaded, " .. LEVELS[level].name)
+vise.log("Sticky Situation 0.9.1: loaded, " .. LEVELS[level].name)

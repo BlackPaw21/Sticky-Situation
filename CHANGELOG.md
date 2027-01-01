@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 (2027-01-01)
+
+- **A switch for the film:** "Cutscene" in the menu, on at first. When it is off, the plane still drops the nuke, but you keep your own view, the world goes on and the hint at the countdown is gone. The script remembers your choice.
+
 ## 0.9.0 (2026-12-31)
 
 - **A plane brings the nuke.** Your sticky bomb is the marker now: tap the button, and a big Böttcher 020 in olive green comes in and drops the nuke on it by parachute.

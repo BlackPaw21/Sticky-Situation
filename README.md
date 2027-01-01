@@ -61,6 +61,7 @@ touches your bomb in the moment of the flash.
 - **A film shows it, if you stand still.** It begins 16 seconds before the flash and ends just before it, so you see the flash with your own eyes. It also runs while you sit in a car or a boat that stands, or hover in a helicopter.
 - **The world stands still meanwhile.** People, cars, bullets and the clock wait until the film is over, so nobody can shoot you or run you over while you watch. Only the countdown goes on.
 - **You can always leave it.** Move, aim, jump, or open the menu, the weapon wheel or the phone, and you have your own view back. The nuke comes all the same.
+- **No film at all?** Switch "Cutscene" off in the menu. The plane still comes, and you watch it with your own eyes. The script remembers your choice.
 - **The plane is only there to be looked at.** If the game does not load it, the nuke goes off on time without it.
 - **The nuke comes down on what is above your bomb:** the roof, the bridge, or the water. If the bomb sticks to a car that drives, the nuke follows it.
 - **Several bombs, several planes.** Every heap of bombs gets its own, and the film becomes a quick compilation: the planes side by side, one drop after the other, and every nuke on its way down
@@ -136,7 +137,7 @@ If Browse does not list it yet, close Mangrove and run `Mangrove.exe install Bla
 
 **By hand:**
 
-1. Close the game, and download `Sticky-Situation-0.9.0.zip` from [Releases](../../releases/latest).
+1. Close the game, and download `Sticky-Situation-0.9.1.zip` from [Releases](../../releases/latest).
 2. Open it and copy the folders `scripts` and `mods` into the folder where VISE has its own `scripts` folder. If Windows asks whether to replace files, say yes.
 
 To remove it, delete `sticky_situation.luau`, `sticky_situation.png` and the folder `StickySituationAudio` from `scripts`, and the six files whose names start with `sticky_`
@@ -179,18 +180,18 @@ from `mods/stream/addon`.
 | "Waiting for the game to load." | Load your story and open the menu again |
 | No sound, or no sign next to the countdown | Copy the whole `scripts` folder of the download, not only the script |
 | The nuke comes without a plane | Copy the folder `mods` of the download too, and start the game again. VISE must be 1.2.2 or newer |
-| No film | Stand still, on foot or in a car, or hover. After you have moved in the middle of a film it does not come back until the next nuke |
+| No film | Look whether "Cutscene" is on in the menu. Stand still, on foot or in a car, or hover. After you have moved in the middle of a film it does not come back until the next nuke |
 
 Something else? [Open an issue](../../issues) and say what you chose and what happened.
 
-## State of version 0.9.0
+## State of version 0.9.1
 
-New in this version: the plane, its nuke, the film and the wave of fire. The rest of the explosion, the levels and the colors are the same. What changed in each version is in the [changelog](CHANGELOG.md).
+New in this version: the switch for the film. The version before it brought the plane, its nuke, the film and the wave of fire. What changed in each version is in the [changelog](CHANGELOG.md).
 
 Tried in the running game, on build 1.0.2.1 with VISE 1.2.2 and 1.2.5:
 
 - The film by day, at dusk and at night, over a street, downtown between towers, on a hill and over the sea, at about 29 frames per second: on foot, in a room, in a car, in a boat and in a helicopter, up to 10 kilometres away.
-- The nuke comes down on time with the plane, without the film, and without the models.
+- The nuke comes down on time with the plane, without the film, and without the models. With "Cutscene" off there is no film and no hint, and the world goes on. Switched on while the plane flies, the film begins.
 - Moving, the menu, the weapon wheel, the phone and death end the film, and your own view comes back. A hit does not end it.
 - The world stands still during the film and then goes on at the speed it had, also while a trainer makes the game run faster.
 - The quick compilation with two to six nukes, four of them at night, and three from a parked car.
